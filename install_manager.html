@@ -213,6 +213,14 @@ const I18N={
  tab_archived:{en:'🗄️ Archived',es:'🗄️ Archivados'},
  tab_history:{en:'🕘 History',es:'🕘 Historial'},
  tab_pay:{en:'💰 Pay',es:'💰 Pago'},
+ bulk_btn:{en:'📋 Bulk Add',es:'📋 Agregar Varios'},
+ bulk_title:{en:'Bulk add installers',es:'Agregar varios instaladores'},
+ bulk_help:{en:'Paste one person per line as  Name - Tier, $rate  (for example  Alexis - Helper 2, $17/hr). A line with just a division name, like  UNDERGROUND:  puts everyone under it in that division. People listed before any division line go in the division picked here.',es:'Pega una persona por línea como  Nombre - Nivel, $tarifa  (por ejemplo  Alexis - Helper 2, $17/hr). Una línea solo con el nombre de una división, como  UNDERGROUND:  pone a todos los de abajo en esa división. Los que estén antes de cualquier línea de división van a la división elegida aquí.'},
+ bulk_default:{en:'Division for people with no division line',es:'División para los que no tienen línea de división'},
+ bulk_add:{en:'Add',es:'Agregar'},
+ bulk_people:{en:'installers',es:'instaladores'},
+ bulk_ok:{en:'Will add',es:'Se agregará'},bulk_dup:{en:'Already on roster — skipped',es:'Ya está en el personal — omitido'},bulk_dup2:{en:'Listed twice — skipped',es:'Repetido — omitido'},bulk_bad:{en:'Can’t read this line — needs a tier (Helper 1–3 or Lead 1–3)',es:'No se puede leer — falta el nivel (Helper 1–3 o Lead 1–3)'},
+ bulk_tier_rate:{en:'tier rate',es:'tarifa de nivel'},
  st_pay:{en:'Pay — Year to Date',es:'Pago — Acumulado del Año'},
  pay_intro:{en:'What each installer has earned so far in the year, from every install and recall logged. Approved is what has been signed off; Pending still needs approval. Tap a name for the month-by-month breakdown.',es:'Lo que cada instalador ha ganado en el año, de cada instalación y rellamada registrada. Aprobado es lo ya autorizado; Pendiente aún necesita aprobación. Toca un nombre para ver el desglose por mes.'},
  pay_none:{en:'No pay logged for this year.',es:'No hay pago registrado para este año.'},
@@ -375,9 +383,25 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
                 <select id="newTier"><option value="helper1">Helper 1</option><option value="helper2">Helper 2</option><option value="helper3">Helper 3</option><option value="lead1" selected>Lead 1</option><option value="lead2">Lead 2</option><option value="lead3">Lead 3</option></select>
                 <input id="newRate" type="number" step="0.01" min="0" data-i18n-ph="ph_newrate" placeholder="$/hr (optional)" style="max-width:150px" />
                 <button class="btn btn-red" onclick="addPerson()" data-i18n="add_installer">+ Add Installer</button>
+                <button class="btn btn-outline" onclick="toggleBulk()" data-i18n="bulk_btn">📋 Bulk Add</button>
+            </div>
+        </div>
+        <div id="bulkBox" class="card hidden" style="padding:16px;margin-bottom:16px">
+            <div class="sec-label" style="margin-bottom:6px" data-i18n="bulk_title">Bulk add installers</div>
+            <p style="font-size:12px;color:var(--muted);margin:0 0 10px;line-height:1.6;white-space:pre-wrap" data-i18n="bulk_help">Paste one person per line as  Name - Tier, $rate</p>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:var(--muted)">
+                <span data-i18n="bulk_default">Division for people with no division line</span>
+                <select id="bulkGroup" onchange="renderBulk()"><option value="underground">Underground</option><option value="plumbing" selected>Plumbing Install</option><option value="hvac">HVAC Install</option><option value="electrical">Electrical Install</option></select>
+            </div>
+            <textarea id="bulkText" rows="8" oninput="renderBulk()" placeholder="Alexis - Helper 2, $17/hr&#10;David - Lead 1, $20/hr&#10;&#10;UNDERGROUND:&#10;Tysen - Lead 2, $30/hr" style="width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px;line-height:1.5"></textarea>
+            <div id="bulkPreview" style="margin-top:10px"></div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+                <button class="btn btn-red" id="bulkGo" onclick="bulkAdd()" disabled>Add</button>
+                <button class="btn btn-outline" onclick="toggleBulk()">Cancel</button>
             </div>
         </div>
         <p style="font-size:12px;color:var(--muted);margin:-4px 0 14px;line-height:1.6" data-i18n="roster_rate_note">Hourly rate: set each installer’s $/hr here. When they pick Hourly on a job it fills in automatically and they can’t change it. Leave blank to use their tier rate.</p>
+        <div id="importCard"></div>
         <div id="rosterBody"></div>
     </div>
 
@@ -613,7 +637,52 @@ function changePin(){
 let people={},logs={},recalls={},logins={},mgrLogins={},audit=[],histLimit=150,payOpen=null,cutoff={day:0,hour:20,warnDays:2},RATES={items:{},hourlyTiers:{}},currentTab='roster';
 let expandedInstaller=null, editOpen=null;
 function fmt$(n){return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+// ── ONE-TIME ROSTER IMPORT (Nov 30 2026) ──────────────────────────────
+// Runs once, the first time the Manager Portal opens after this file is uploaded. Adds the people below with
+// their tier and hourly rate. Someone already on the roster (same name, or the only person with that first
+// name) is not duplicated — their tier and hourly rate are updated and their division is left alone.
+const ROSTER_IMPORT={id:'roster-2026-11-30',people:[
+ ['Alexis','plumbing','helper2',17],['Cristian','plumbing','helper3',22],['David','plumbing','lead1',20],['Diego','plumbing','helper1',18],
+ ['Dylahn','plumbing','lead1',20],['Estevan','plumbing','lead1',22],['Hadeem','plumbing','lead2',22],['Jamel','plumbing','helper2',17],
+ ['Jason','plumbing','helper2',18],['Jose','plumbing','helper3',18],['Josh','plumbing','helper3',19],['Myree','plumbing','helper1',16.5],
+ ['Richard','plumbing','helper2',16.5],['Sav','plumbing','helper2',17],['Tyler','plumbing','helper2',17],['Zach','plumbing','helper2',18],
+ ['Tysen','underground','lead2',30],['Jorge','underground','helper3',22.5],['Omar','underground','helper3',20],['Aron','underground','lead1',24.5],
+ ['Nathen','underground','helper1',17],['Darmas','underground','helper1',16],['Philly','underground','lead1',22],['Peter','underground','helper1',19]]};
+function runRosterImport(){
+    const ref=db.ref('installSettings/imports/'+ROSTER_IMPORT.id);
+    // the transaction makes sure two managers opening the portal at once can't both run it
+    ref.transaction(cur=>cur?undefined:{ts:Date.now(),by:AIT_AUDIT.who().by,state:'running'},(err,committed)=>{
+        if(err||!committed)return;
+        db.ref('installPeople').once('value',snap=>{
+            const cur=snap.val()||{};const act=Object.entries(cur).filter(([id,p])=>p&&!p.archived).map(([id,p])=>({id,...p,lc:(p.name||'').trim().toLowerCase()}));
+            const added=[],updated=[],skipped=[];
+            ROSTER_IMPORT.people.forEach(([name,group,tier,rate])=>{
+                const lc=name.toLowerCase();let hits=act.filter(p=>p.lc===lc);if(!hits.length)hits=act.filter(p=>p.lc.split(/\s+/)[0]===lc);
+                if(hits.length>1){skipped.push(name+' ('+hits.length+' people with that name)');return;}
+                if(hits.length===1){
+                    const e=hits[0],ch=[];
+                    if((e.tier||'lead1')!==tier){ch.push('Tier '+TIER_LABEL[e.tier||'lead1']+' → '+TIER_LABEL[tier]);db.ref('installPeople/'+e.id+'/tier').set(tier);}
+                    const had=(e.hourlyRate!=null&&e.hourlyRate!=='')?parseFloat(e.hourlyRate):null;
+                    if(had!==rate){ch.push('Hourly rate '+(had==null?'tier rate':AIT_AUDIT.money(had))+' → '+AIT_AUDIT.money(rate));db.ref('installPeople/'+e.id+'/hourlyRate').set(rate);}
+                    if(ch.length){AIT_AUDIT.log('rate',{personId:e.id,personName:e.name},'Roster import — '+ch.join(', '));updated.push(e.name);}
+                    return;
+                }
+                const r=db.ref('installPeople').push({name,group,tier,hourlyRate:rate,archived:false});
+                AIT_AUDIT.log('roster',{personId:r.key,personName:name},'Added installer (roster import) — '+GNAME[group]+', '+TIER_LABEL[tier]+', '+AIT_AUDIT.money(rate)+'/hr');added.push(name);
+            });
+            ref.update({state:'done',added:added.join(', '),updated:updated.join(', '),skipped:skipped.join(', ')});
+        });
+    });
+    ref.on('value',s=>{
+        const v=s.val(),el=document.getElementById('importCard');if(!el)return;
+        if(!v||v.state!=='done'||localStorage.getItem('aitImportSeen')===ROSTER_IMPORT.id){el.innerHTML='';return;}
+        const row=(l,x,c)=>x?`<div style="margin-top:6px"><b style="color:${c}">${l}:</b> ${esc(x)}</div>`:'';
+        el.innerHTML=`<div class="card" style="padding:14px 16px;margin-bottom:16px;border-left:3px solid var(--green);font-size:13px;line-height:1.5"><div style="display:flex;justify-content:space-between;gap:10px"><b>Roster import finished</b><button class="btn btn-outline" style="padding:4px 10px;font-size:11px" onclick="localStorage.setItem('aitImportSeen','${ROSTER_IMPORT.id}');document.getElementById('importCard').innerHTML=''">Dismiss</button></div>${row('Added',v.added,'var(--green)')}${row('Already on roster — tier and hourly rate updated',v.updated,'#3b82f6')}${row('Skipped — check these by hand',v.skipped,'#ef4444')}${(!v.added&&!v.updated&&!v.skipped)?'<div style="margin-top:6px;color:var(--muted)">Everyone was already on the roster with the right tier and rate.</div>':''}</div>`;
+    });
+}
+
 function initPortal(){
+    runRosterImport();
     db.ref('installPeople').on('value',s=>{people=s.val()||{};renderCurrent();});
     db.ref('installLogs').on('value',s=>{logs=s.val()||{};renderCurrent();if(editOpen)renderEditModal();});
     db.ref('recalls').on('value',s=>{recalls=s.val()||{};renderCurrent();if(editOpen)renderEditModal();});
@@ -654,6 +723,50 @@ function addPerson(){
     const ref=db.ref('installPeople').push(rec);
     AIT_AUDIT.log('roster',{personId:ref.key,personName:name},'Added installer — '+(GNAME[group]||group)+', '+TIER_LABEL[tier]+(rec.hourlyRate!=null?', '+$m(rec.hourlyRate)+'/hr':''));
     document.getElementById('newName').value='';document.getElementById('newRate').value='';toast('Installer added ✓');
+}
+// ── BULK ADD: paste a list like "Alexis - Helper 2, $17/hr", with optional division header lines ──
+function toggleBulk(){const b=document.getElementById('bulkBox');b.classList.toggle('hidden');if(!b.classList.contains('hidden')){renderBulk();document.getElementById('bulkText').focus();}}
+function bulkDivision(line){
+    const x=line.toLowerCase().replace(/[:\-–—*#]/g,' ').replace(/\binstall(ers?|s)?\b|\bcrew\b|\bdivision\b/g,' ').replace(/\s+/g,' ').trim();
+    return {underground:'underground',ug:'underground',plumbing:'plumbing',plumbers:'plumbing',hvac:'hvac','heating air':'hvac',electrical:'electrical',electric:'electrical',electricians:'electrical'}[x]||null;
+}
+function parseBulk(text,defGroup){
+    let group=defGroup;const out=[],seen=new Set();
+    const existing=new Set(activePeople().map(p=>(p.name||'').trim().toLowerCase()+'|'+p.group));
+    text.split(/\r?\n/).forEach(raw=>{
+        const line=raw.replace(/^[\s•*·\-–—]+/,'').trim();if(!line)return;
+        const dv=bulkDivision(line);if(dv){group=dv;return;}
+        const m=line.match(/^(.+?)\s+[-–—]\s*(.+)$/)||line.match(/^(.+?)\s*[-–—:,]\s*(.+)$/);
+        const name=(m?m[1]:line).trim(),rest=m?m[2]:'';
+        const tm=rest.match(/\b(help(?:er)?|lead)\s*[-#.]?\s*([123])\b/i);
+        if(!tm){out.push({raw:line,name,status:'bad'});return;}
+        const tier=(tm[1].toLowerCase().startsWith('help')?'helper':'lead')+tm[2];
+        const rm=rest.replace(tm[0],' ').match(/(\d+(?:\.\d+)?)/);const rate=rm?parseFloat(rm[1]):null;
+        const key=name.toLowerCase()+'|'+group;
+        const status=existing.has(key)?'dup':(seen.has(key)?'dup2':'ok');seen.add(key);
+        out.push({raw:line,name,group,tier,rate,status});
+    });
+    return out;
+}
+function renderBulk(){
+    const rows=parseBulk(document.getElementById('bulkText').value,document.getElementById('bulkGroup').value);
+    const n=rows.filter(r=>r.status==='ok').length;const go=document.getElementById('bulkGo');
+    go.disabled=!n;go.textContent=n?`${t('bulk_add')} ${n} ${t('bulk_people')}`:t('bulk_add');
+    const col={ok:'var(--green)',dup:'var(--amber,#f59e0b)',dup2:'var(--amber,#f59e0b)',bad:'#ef4444'};
+    document.getElementById('bulkPreview').innerHTML=rows.length?`<div class="card" style="padding:0;overflow-x:auto"><table class="dark-table"><tbody>${rows.map(r=>r.status==='bad'
+        ?`<tr><td colspan="4">${esc(r.raw)}</td><td style="color:${col.bad}">${t('bulk_bad')}</td></tr>`
+        :`<tr><td>${esc(r.name)}</td><td><span class="pill ${r.group}">${GNAME[r.group]}</span></td><td>${TIER_LABEL[r.tier]}</td><td class="r">${r.rate!=null?fmt$(r.rate)+'/hr':t('bulk_tier_rate')}</td><td style="color:${col[r.status]}">${t('bulk_'+r.status)}</td></tr>`).join('')}</tbody></table></div>`:'';
+}
+function bulkAdd(){
+    const rows=parseBulk(document.getElementById('bulkText').value,document.getElementById('bulkGroup').value).filter(r=>r.status==='ok');
+    if(!rows.length)return;
+    if(!confirm(`Add ${rows.length} installers to the roster?`))return;
+    rows.forEach(r=>{
+        const rec={name:r.name,group:r.group,tier:r.tier,archived:false};if(r.rate!=null)rec.hourlyRate=r.rate;
+        const ref=db.ref('installPeople').push(rec);
+        AIT_AUDIT.log('roster',{personId:ref.key,personName:r.name},'Added installer (bulk) — '+GNAME[r.group]+', '+TIER_LABEL[r.tier]+(r.rate!=null?', '+$m(r.rate)+'/hr':''));
+    });
+    document.getElementById('bulkText').value='';document.getElementById('bulkBox').classList.add('hidden');toast(rows.length+' installers added ✓');
 }
 function setGroup(id,g){const o=(people[id]||{}).group;if(o!==g)AIT_AUDIT.log('roster',pctx(id),'Division '+(GNAME[o]||o||'—')+' → '+(GNAME[g]||g));db.ref('installPeople/'+id+'/group').set(g);toast('Division updated ✓');}
 function setTier(id,tr){const o=(people[id]||{}).tier||'lead1';if(o!==tr)AIT_AUDIT.log('roster',pctx(id),'Tier '+TIER_LABEL[o]+' → '+TIER_LABEL[tr]);db.ref('installPeople/'+id+'/tier').set(tr);toast('Tier updated ✓');}

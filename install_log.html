@@ -8,6 +8,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
     <script src="rates.js"></script>
     <script src="cards.js"></script>
+    <script src="audit.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
         *, *::before, *::after { box-sizing:border-box;margin:0;padding:0; }
@@ -178,7 +179,9 @@ const I18N={
  opt_piece:{en:'Piece Rate',es:'Por Pieza'},
  lbl_hoursworked:{en:'Hours Worked',es:'Horas Trabajadas'},
  ph_hours:{en:'e.g. 6.5',es:'ej. 6.5'},
- lbl_rate:{en:'Rate ($/hr)',es:'Tarifa ($/hr)'},
+ lbl_rate:{en:'Your Rate ($/hr)',es:'Tu Tarifa ($/hr)'},
+ rate_locked:{en:'Set by your manager',es:'Fijada por tu gerente'},
+ piece_locked:{en:'🔒 Piece rates are set by management — you choose the items and the quantity.',es:'🔒 Las tarifas por pieza las fija la gerencia — tú eliges las piezas y la cantidad.'},
  lbl_qty:{en:'Qty',es:'Cant.'},
  thread_day:{en:'Day',es:'Día'},
  thread_of_job:{en:'of this job',es:'de este trabajo'},
@@ -306,7 +309,15 @@ function rateFor(trade,i){
     const def=RATE_SHEET[trade]&&RATE_SHEET[trade][i];
     return def&&def[tier]!=null?parseFloat(def[tier])||0:null;
 }
-function hourlyForTier(){const tier=myTier();const v=(RATES.hourlyTiers&&RATES.hourlyTiers[tier]!=null&&RATES.hourlyTiers[tier]!=='')?RATES.hourlyTiers[tier]:HOURLY_TIERS[tier];return parseFloat(v)||0;}
+// this person's own hourly rate (set by a manager on the roster); falls back to their tier's rate if none is set
+let MY_RATE=null;
+db.ref('installPeople/'+selected+'/hourlyRate').on('value',s=>{const v=s.val();MY_RATE=(v==null||v==='')?null:(parseFloat(v)||0);});
+function hourlyForTier(){if(MY_RATE!=null)return MY_RATE;const tier=myTier();const v=(RATES.hourlyTiers&&RATES.hourlyTiers[tier]!=null&&RATES.hourlyTiers[tier]!=='')?RATES.hourlyTiers[tier]:HOURLY_TIERS[tier];return parseFloat(v)||0;}
+// ── change history: pay-affecting edits by the tech are written to installAudit ──
+let dayCache={};function entryCache(){return dayCache;}
+function aud(id,action,detail){const r=entryCache()[id]||{};AIT_AUDIT.log(action,AIT_AUDIT.ctx('installLogs',selectedDate,id,r,me&&me.name),detail);}
+function itemName(r,i){const tr=r.trade;const row=(RATE_SHEET[tr]||[])[i];return row?row.name:('Item '+(parseInt(i)+1));}
+function numOr(v,d){return (v==null||v==='')?d:(parseFloat(v)||0);}
 // pay = (qty × unit) for each checked piece item  +  hours × hourly rate — both can apply to one job
 function jobPay(c){
     let p=0;
@@ -359,6 +370,7 @@ function renderInstalls(date){
         const all=snap.val();
         const arr=all?Object.keys(all).map(id=>({id,...all[id]})).filter(r=>r.personId===selected):[];
         arr.sort((a,b)=>(a.ts||0)-(b.ts||0));
+        dayCache={};arr.forEach(r=>dayCache[r.id]=r);
         AIT_CC.draw(arr);
         redrawDay=()=>AIT_CC.redraw();
         renderCalendar();
@@ -394,8 +406,8 @@ function cardHTML(c,i){
         const names=[...new Set(thread.map(x=>x.r.installerName).filter(Boolean))];
         threadHtml=`<div class="thread-banner"><div class="tb-title">&#128279; ${t('thread_day')} ${dayN} — ${t('thread_of_job')}</div><div class="tb-row">${t('thread_first')} ${new Date(first.r.ts||Date.parse(first.dk)).toLocaleDateString('en-US',{month:'short',day:'numeric'})}${names.length?' · '+esc(names.join(', ')):''} · ${totHrs?totHrs+' '+t('thread_hrs')+' · ':''}${totPcs} ${t('thread_pieces')} ${t('thread_claimed')}</div></div>`;
     }
-    const pieceBlock=pieceOn?`<div class="section-label" style="margin-top:14px;">${esc(tradeName(c.trade))} — ${t('piecerate_work')}</div><div class="piece-list">${(TRADE_ITEMS[c.trade]||[]).map((item,i)=>{const on=c.pieceItems&&c.pieceItems[i];const amt=(c.pieceAmounts&&c.pieceAmounts[i]!=null)?c.pieceAmounts[i]:'';const qty=(c.pieceQty&&c.pieceQty[i]!=null&&c.pieceQty[i]!=='')?c.pieceQty[i]:1;const lineTot=on?((parseFloat(qty)||0)*(parseFloat(amt)||0)):0;const claimed=claims[i]?`<span class="claimed-tag" title="${t('claimed_hint')}">&#10003; ${esc(claims[i].join(', '))}</span>`:'';return `<div class="pay-row${on?' on':''}"><input type="checkbox" ${on?'checked':''}${dis} onchange="togglePiece('${c.id}',${i},this.checked,'${c.trade}')"><span class="pr-label">${esc(item)}${claimed}</span>${on?`<span class="pr-qty">×<input type="number" step="1" min="0" value="${esc(qty)}"${dis} onchange="setPieceQty('${c.id}',${i},this.value)" title="${t('lbl_qty')}"></span><span class="pr-amt">$<input type="number" step="0.01" min="0" value="${amt}"${dis} onchange="setPieceAmount('${c.id}',${i},this.value)" placeholder="0.00"></span><span class="pr-line">${fmt$(lineTot)}</span>`:''}</div>`;}).join('')}</div>`:'';
-    const hoursBlock=hoursOn?`<div class="section-label" style="margin-top:14px;">${t('opt_hours')}</div><div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;"><div class="field"><label>${t('lbl_hoursworked')}</label><input type="number" step="0.25" min="0" value="${c.hours?esc(c.hours):''}"${dis} onchange="updateInstall('${c.id}','hours',parseFloat(this.value)||0)" placeholder="${t('ph_hours')}" /></div><div class="field"><label>${t('lbl_rate')}</label><input type="number" step="0.01" min="0" value="${c.hourlyRate!=null&&c.hourlyRate!==''?esc(c.hourlyRate):''}"${dis} onchange="updateInstall('${c.id}','hourlyRate',parseFloat(this.value)||0)" placeholder="${hourlyForTier()||'0.00'}" /></div></div>`:'';
+    const pieceBlock=pieceOn?`<div class="section-label" style="margin-top:14px;">${esc(tradeName(c.trade))} — ${t('piecerate_work')}</div><div style="font-size:10px;color:var(--muted);margin:-4px 0 8px;letter-spacing:.04em">${t('piece_locked')}</div><div class="piece-list">${(TRADE_ITEMS[c.trade]||[]).map((item,i)=>{const on=c.pieceItems&&c.pieceItems[i];const amt=(c.pieceAmounts&&c.pieceAmounts[i]!=null)?c.pieceAmounts[i]:'';const qty=(c.pieceQty&&c.pieceQty[i]!=null&&c.pieceQty[i]!=='')?c.pieceQty[i]:1;const lineTot=on?((parseFloat(qty)||0)*(parseFloat(amt)||0)):0;const claimed=claims[i]?`<span class="claimed-tag" title="${t('claimed_hint')}">&#10003; ${esc(claims[i].join(', '))}</span>`:'';return `<div class="pay-row${on?' on':''}"><input type="checkbox" ${on?'checked':''}${dis} onchange="togglePiece('${c.id}',${i},this.checked,'${c.trade}')"><span class="pr-label">${esc(item)}${claimed}</span>${on?`<span class="pr-qty">×<input type="number" step="1" min="0" value="${esc(qty)}"${dis} onchange="setPieceQty('${c.id}',${i},this.value)" title="${t('lbl_qty')}"></span><span class="pr-amt" title="${t('rate_locked')}">$<input type="text" value="${amt===''?'0.00':(parseFloat(amt)||0).toFixed(2)}" readonly disabled style="opacity:.75;cursor:not-allowed"></span><span class="pr-line">${fmt$(lineTot)}</span>`:''}</div>`;}).join('')}</div>`:'';
+    const hoursBlock=hoursOn?`<div class="section-label" style="margin-top:14px;">${t('opt_hours')}</div><div class="row2" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;"><div class="field"><label>${t('lbl_hoursworked')}</label><input type="number" step="0.25" min="0" value="${c.hours?esc(c.hours):''}"${dis} onchange="updateInstall('${c.id}','hours',parseFloat(this.value)||0)" placeholder="${t('ph_hours')}" /></div><div class="field"><label>${t('lbl_rate')} 🔒</label><input type="text" value="$${(parseFloat((c.hourlyRate!=null&&c.hourlyRate!=='')?c.hourlyRate:hourlyForTier())||0).toFixed(2)}" readonly disabled title="${t('rate_locked')}" style="opacity:.75;cursor:not-allowed" /><div style="font-size:10px;color:var(--muted);margin-top:4px;letter-spacing:.04em">${t('rate_locked')}</div></div></div>`:'';
     const pay=jobPay(c);
     const payLine=(hoursOn||pieceOn)?`<div class="job-pay">${t('job_pay')} <span>${fmt$(pay)}</span></div>`:'';
     const headRight=`<div style="display:flex;gap:8px;align-items:center">${locked?`<span class="lock-badge">${t('locked_badge')}</span>`:`<button class="del-call" onclick="deleteInstall('${c.id}')">${t('del')}</button>`}${AIT_CC.foldBtn(c.id)}</div>`;
@@ -427,6 +439,8 @@ function cardHTML(c,i){
 
 function curPath(){return 'installLogs/'+selectedDate;}
 function updateInstall(id,field,value){
+    if(field==='hourlyRate')return; // hourly rate is set by a manager and can't be changed here
+    if(field==='hours'){const o=numOr((dayCache[id]||{}).hours,0);if(o!==value)aud(id,'edit','Hours '+o+' → '+value);}
     db.ref(`${curPath()}/${id}/${field}`).set(value);
     // typing a job number that already exists = day 2+ of that job: auto-flag continuing & prefill from day 1
     if(field==='jobNumber'){
@@ -442,13 +456,13 @@ function updateInstall(id,field,value){
         }
     }
 }
-function changeTrade(id,val){db.ref(`${curPath()}/${id}/trade`).set(val);db.ref(`${curPath()}/${id}/pieceItems`).remove();db.ref(`${curPath()}/${id}/pieceAmounts`).remove();db.ref(`${curPath()}/${id}/pieceQty`).remove();}
-function toggleHours(id,on){const base=`${curPath()}/${id}`;db.ref(`${base}/hoursOn`).set(!!on);if(on){db.ref(`${base}/hourlyRate`).once('value',s=>{if(s.val()==null||s.val()==='')db.ref(`${base}/hourlyRate`).set(hourlyForTier());});}else{db.ref(`${base}/hours`).set(0);}}
-function togglePieceSection(id,on){const base=`${curPath()}/${id}`;db.ref(`${base}/pieceOn`).set(!!on);if(!on){db.ref(`${base}/pieceItems`).remove();db.ref(`${base}/pieceAmounts`).remove();db.ref(`${base}/pieceQty`).remove();}}
-function togglePiece(id,i,checked,trade){const base=`${curPath()}/${id}`;db.ref(`${base}/pieceItems/${i}`).set(checked?true:null);if(checked){const r=rateFor(trade,i);if(r!=null)db.ref(`${base}/pieceAmounts/${i}`).set(r);db.ref(`${base}/pieceQty/${i}`).once('value',s=>{if(s.val()==null)db.ref(`${base}/pieceQty/${i}`).set(1);});}else{db.ref(`${base}/pieceAmounts/${i}`).remove();db.ref(`${base}/pieceQty/${i}`).remove();}}
-function setPieceAmount(id,i,val){db.ref(`${curPath()}/${id}/pieceAmounts/${i}`).set(parseFloat(val)||0);}
-function setPieceQty(id,i,val){const q=val===''?1:(parseFloat(val)||0);db.ref(`${curPath()}/${id}/pieceQty/${i}`).set(q);}
-function deleteInstall(id){if(confirm(t('confirm_del')))db.ref(`${curPath()}/${id}`).remove();}
+function changeTrade(id,val){const r=dayCache[id]||{};if(r.trade!==val)aud(id,'edit','Trade '+tradeName(r.trade)+' → '+tradeName(val)+' (piece items cleared)');db.ref(`${curPath()}/${id}/trade`).set(val);db.ref(`${curPath()}/${id}/pieceItems`).remove();db.ref(`${curPath()}/${id}/pieceAmounts`).remove();db.ref(`${curPath()}/${id}/pieceQty`).remove();}
+function toggleHours(id,on){const base=`${curPath()}/${id}`;const was=!!(entryCache()[id]||{}).hoursOn;db.ref(`${base}/hoursOn`).set(!!on);if(on){const rate=hourlyForTier();db.ref(`${base}/hourlyRate`).set(rate);if(!was)aud(id,'edit','Hourly pay turned on at '+AIT_AUDIT.money(rate)+'/hr');}else{const h=numOr((entryCache()[id]||{}).hours,0);db.ref(`${base}/hours`).set(0);if(was)aud(id,'edit','Hourly pay turned off'+(h?' (was '+h+' hrs)':''));}}
+function togglePieceSection(id,on){const base=`${curPath()}/${id}`;const r=entryCache()[id]||{};db.ref(`${base}/pieceOn`).set(!!on);if(!on){const n=r.pieceItems?Object.keys(r.pieceItems).filter(i=>r.pieceItems[i]).length:0;if(n)aud(id,'edit','Piece rate turned off ('+n+' item'+(n>1?'s':'')+' cleared)');db.ref(`${base}/pieceItems`).remove();db.ref(`${base}/pieceAmounts`).remove();db.ref(`${base}/pieceQty`).remove();}}
+function togglePiece(id,i,checked,trade){const base=`${curPath()}/${id}`;const r0=entryCache()[id]||{};db.ref(`${base}/pieceItems/${i}`).set(checked?true:null);if(checked){const r=rateFor(trade,i);if(r!=null)db.ref(`${base}/pieceAmounts/${i}`).set(r);db.ref(`${base}/pieceQty/${i}`).once('value',s=>{if(s.val()==null)db.ref(`${base}/pieceQty/${i}`).set(1);});aud(id,'edit','Added piece item: '+itemName(r0,i)+(r!=null?' @ '+AIT_AUDIT.money(r):''));}else{aud(id,'edit','Removed piece item: '+itemName(r0,i));db.ref(`${base}/pieceAmounts/${i}`).remove();db.ref(`${base}/pieceQty/${i}`).remove();}}
+function setPieceAmount(id,i,val){/* piece-rate dollar amounts are set by management (Manager Portal → Rates, or Edit on a turn-in) — techs can only change the quantity */}
+function setPieceQty(id,i,val){const r=entryCache()[id]||{};const o=numOr(r.pieceQty&&r.pieceQty[i],1);const q=val===''?1:(parseFloat(val)||0);db.ref(`${curPath()}/${id}/pieceQty/${i}`).set(q);if(o!==q)aud(id,'edit',itemName(r,i)+' qty '+o+' → '+q);}
+function deleteInstall(id){if(confirm(t('confirm_del'))){const r=dayCache[id]||{};aud(id,'delete','Deleted install entry (pay was '+AIT_AUDIT.money(AIT_CC.split(r).total)+')');db.ref(`${curPath()}/${id}`).remove();}}
 
 function hideExtras(){document.getElementById('installsSection').style.display='none';document.getElementById('fabAdd').style.display='none';document.getElementById('addBottom').style.display='none';redrawDay=null;if(installsRef){installsRef.off();installsRef=null;}}
 
