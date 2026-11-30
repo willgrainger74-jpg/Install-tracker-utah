@@ -370,18 +370,18 @@ function showLoginScreen(message){
     [uEl,pEl].forEach(el=>{el.addEventListener('focus',()=>el.style.borderColor='var(--red)');el.addEventListener('blur',()=>el.style.borderColor='var(--wire2)');});
     setTimeout(()=>uEl.focus(),80);
     const doLogin=()=>{
-        const user=uEl.value.trim().toLowerCase(),pass=pEl.value;errEl.textContent='';
+        const nu=x=>String(x||'').toLowerCase().replace(/\s+/g,'');const user=nu(uEl.value),pass=pEl.value;errEl.textContent='';
         if(!user||!pass){errEl.textContent='Enter username and password.';return;}
         btn.textContent='CHECKING…';btn.disabled=true;
         db.ref('installTechLogins').once('value',snap=>{
             const logins=snap.val()||{};let matched=null;
-            Object.entries(logins).forEach(([id,rec])=>{if(!rec.disabled&&rec.username&&rec.username.toLowerCase()===user&&rec.password===pass){matched={loginId:id,personId:rec.personId,name:rec.name||rec.username,username:rec.username};}});
+            Object.entries(logins).forEach(([id,rec])=>{if(!rec.disabled&&rec.username&&nu(rec.username)===user&&rec.password===pass){matched={loginId:id,personId:rec.personId,name:rec.name||rec.username,username:rec.username};}});
             if(matched){const session={...matched,lastActivity:Date.now()};saveSession(session);localStorage.setItem('installSelectedPerson',matched.personId);selected=matched.personId;overlay.remove();document.querySelector('.page').style.display='';bindActivityTracking();resetLogoutTimer();initApp();}
             else{
                 // not a tech — try the manager logins; a manager goes straight to the Manager Portal
                 db.ref('installManagerLogins').once('value',ms=>{
                     const mgrs=ms.val()||{};let mgr=null;
-                    Object.entries(mgrs).forEach(([id,rec])=>{if(!rec.disabled&&rec.username&&rec.username.toLowerCase()===user&&rec.password===pass){mgr={role:'manager',loginId:id,name:rec.name||rec.username,username:rec.username};}});
+                    Object.entries(mgrs).forEach(([id,rec])=>{if(!rec.disabled&&rec.username&&nu(rec.username)===user&&rec.password===pass){mgr={role:'manager',loginId:id,name:rec.name||rec.username,username:rec.username};}});
                     if(mgr){localStorage.removeItem('installSelectedPerson');saveSession({...mgr,lastActivity:Date.now()});location.replace('install_manager.html');}
                     else{errEl.textContent=t('login_err');btn.textContent=t('login_btn');btn.disabled=false;pEl.value='';pEl.focus();}
                 });

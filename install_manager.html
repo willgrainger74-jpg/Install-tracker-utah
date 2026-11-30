@@ -214,6 +214,12 @@ const I18N={
  tab_history:{en:'🕘 History',es:'🕘 Historial'},
  tab_pay:{en:'💰 Pay',es:'💰 Pago'},
  bulk_btn:{en:'📋 Bulk Add',es:'📋 Agregar Varios'},
+ bl_title:{en:'Create logins for everyone without one',es:'Crear accesos para todos los que no tienen'},
+ bl_help:{en:'Username = the installer’s name. Everyone created here gets the starting password you type.',es:'Usuario = el nombre del instalador. Todos los creados aquí reciben la contraseña inicial que escribas.'},
+ bl_ph:{en:'Starting password',es:'Contraseña inicial'},
+ bl_go:{en:'Create logins',es:'Crear accesos'},
+ bl_all:{en:'Every active installer already has a login.',es:'Todos los instaladores activos ya tienen acceso.'},
+ bl_clash:{en:'Can’t auto-create (name already used as a username) — set these by hand',es:'No se puede crear automáticamente (nombre ya usado como usuario) — hazlos a mano'},
  bulk_title:{en:'Bulk add installers',es:'Agregar varios instaladores'},
  bulk_help:{en:'Paste one person per line as  Name - Tier, $rate  (for example  Alexis - Helper 2, $17/hr). A line with just a division name, like  UNDERGROUND:  puts everyone under it in that division. People listed before any division line go in the division picked here.',es:'Pega una persona por línea como  Nombre - Nivel, $tarifa  (por ejemplo  Alexis - Helper 2, $17/hr). Una línea solo con el nombre de una división, como  UNDERGROUND:  pone a todos los de abajo en esa división. Los que estén antes de cualquier línea de división van a la división elegida aquí.'},
  bulk_default:{en:'Division for people with no division line',es:'División para los que no tienen línea de división'},
@@ -402,6 +408,7 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
         </div>
         <p style="font-size:12px;color:var(--muted);margin:-4px 0 14px;line-height:1.6" data-i18n="roster_rate_note">Hourly rate: set each installer’s $/hr here. When they pick Hourly on a job it fills in automatically and they can’t change it. Leave blank to use their tier rate.</p>
         <div id="importCard"></div>
+        <div id="loginImportCard"></div>
         <div id="rosterBody"></div>
     </div>
 
@@ -512,6 +519,7 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
             <div class="sec-title" data-i18n="st_logins">Installer Logins</div>
         </div>
         <p style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.6">Each active installer needs a username and password to sign in. Sessions auto-expire after 30 minutes of inactivity.</p>
+        <div id="bulkLoginCard"></div>
         <div id="loginsBody"></div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:34px 0 8px">
@@ -675,9 +683,44 @@ function runRosterImport(){
     });
     ref.on('value',s=>{
         const v=s.val(),el=document.getElementById('importCard');if(!el)return;
+        if(v&&v.state==='done')runLoginImport(); // logins are created right after the roster is in place
         if(!v||v.state!=='done'||localStorage.getItem('aitImportSeen')===ROSTER_IMPORT.id){el.innerHTML='';return;}
         const row=(l,x,c)=>x?`<div style="margin-top:6px"><b style="color:${c}">${l}:</b> ${esc(x)}</div>`:'';
         el.innerHTML=`<div class="card" style="padding:14px 16px;margin-bottom:16px;border-left:3px solid var(--green);font-size:13px;line-height:1.5"><div style="display:flex;justify-content:space-between;gap:10px"><b>Roster import finished</b><button class="btn btn-outline" style="padding:4px 10px;font-size:11px" onclick="localStorage.setItem('aitImportSeen','${ROSTER_IMPORT.id}');document.getElementById('importCard').innerHTML=''">Dismiss</button></div>${row('Added',v.added,'var(--green)')}${row('Already on roster — tier and hourly rate updated',v.updated,'#3b82f6')}${row('Skipped — check these by hand',v.skipped,'#ef4444')}${(!v.added&&!v.updated&&!v.skipped)?'<div style="margin-top:6px;color:var(--muted)">Everyone was already on the roster with the right tier and rate.</div>':''}</div>`;
+    });
+}
+
+// ── ONE-TIME LOGIN SETUP (Nov 30 2026) ────────────────────────────────
+// Runs once, right after the roster import: every active installer who has no login gets one —
+// username = their name, starting password below (owner's choice; change it per person on the Logins tab).
+const LOGIN_IMPORT={id:'logins-2026-11-30',password:'Rooter2020'};
+let _loginImportStarted=false;
+function runLoginImport(){
+    if(_loginImportStarted)return;_loginImportStarted=true;
+    const ref=db.ref('installSettings/imports/'+LOGIN_IMPORT.id);
+    ref.transaction(cur=>cur?undefined:{ts:Date.now(),by:AIT_AUDIT.who().by,state:'running'},(err,committed)=>{
+        if(err||!committed)return;
+        Promise.all([db.ref('installPeople').once('value'),db.ref('installTechLogins').once('value'),db.ref('installManagerLogins').once('value')]).then(([ps,ls,ms])=>{
+            const P=ps.val()||{},L=ls.val()||{},M=ms.val()||{};
+            const have=new Set(Object.values(L).map(r=>r.personId));
+            const taken=new Set(Object.values(L).concat(Object.values(M)).map(r=>normUser(r.username)));
+            const made=[],clash=[];
+            Object.entries(P).filter(([id,p])=>p&&!p.archived&&!have.has(id)).sort((a,b)=>(a[1].name||'').localeCompare(b[1].name||'')).forEach(([id,p])=>{
+                const u=(p.name||'').trim().toLowerCase().replace(/\s+/g,' '),k=normUser(u);
+                if(!k||taken.has(k)){clash.push(p.name||'—');return;}
+                taken.add(k);
+                db.ref('installTechLogins').push({personId:id,name:p.name,username:u,password:LOGIN_IMPORT.password,disabled:false});
+                AIT_AUDIT.log('roster',{personId:id,personName:p.name},'Created login (@'+u+')');made.push(p.name);
+            });
+            ref.update({state:'done',made:made.join(', '),clash:clash.join(', ')});
+        });
+    });
+    ref.on('value',s=>{
+        const v=s.val(),el=document.getElementById('loginImportCard');if(!el)return;
+        if(!v||v.state!=='done'||localStorage.getItem('aitLoginImportSeen')===LOGIN_IMPORT.id){el.innerHTML='';return;}
+        el.innerHTML=`<div class="card" style="padding:14px 16px;margin-bottom:16px;border-left:3px solid var(--green);font-size:13px;line-height:1.5"><div style="display:flex;justify-content:space-between;gap:10px"><b>Logins set up</b><button class="btn btn-outline" style="padding:4px 10px;font-size:11px" onclick="localStorage.setItem('aitLoginImportSeen','${LOGIN_IMPORT.id}');document.getElementById('loginImportCard').innerHTML=''">Dismiss</button></div>
+            ${v.made?`<div style="margin-top:6px"><b style="color:var(--green)">Login created (username = name, password ${esc(LOGIN_IMPORT.password)}):</b> ${esc(v.made)}</div>`:'<div style="margin-top:6px;color:var(--muted)">Everyone already had a login.</div>'}
+            ${v.clash?`<div style="margin-top:6px"><b style="color:#ef4444">No login created — name already used as a username, set these on the Logins tab:</b> ${esc(v.clash)}</div>`:''}</div>`;
     });
 }
 
@@ -1198,8 +1241,39 @@ function seedStandardRates(silent){
 function confirmSeedRates(){if(confirm('Load the standard piece rates from the printed sheet? This overwrites every rate in the table with the sheet values.'))seedStandardRates(false);}
 
 // ── LOGINS ──
+// ── CREATE LOGINS IN BULK: username = the installer's name, one starting password for the batch ──
+function normUser(x){return String(x||'').toLowerCase().replace(/\s+/g,'');}
+function bulkLoginPlan(){
+    const have=new Set(Object.values(logins).map(r=>r.personId));
+    const taken=new Set(Object.values(logins).concat(Object.values(mgrLogins)).map(r=>normUser(r.username)));
+    const todo=[],clash=[];
+    activePeople().filter(p=>!have.has(p.id)).sort((a,b)=>(a.name||'').localeCompare(b.name||'')).forEach(p=>{
+        const u=(p.name||'').trim().toLowerCase().replace(/\s+/g,' '),k=normUser(u);
+        if(!k||taken.has(k)){clash.push(p.name||'—');return;}
+        taken.add(k);todo.push({id:p.id,name:p.name,username:u});
+    });
+    return {todo,clash};
+}
+function renderBulkLogins(){
+    const el=document.getElementById('bulkLoginCard');if(!el)return;const {todo,clash}=bulkLoginPlan();
+    const keep=(document.getElementById('bulkLoginPw')||{}).value||'';
+    if(!todo.length&&!clash.length){el.innerHTML='';return;}
+    el.innerHTML=`<div class="card" style="padding:14px 16px;margin-bottom:16px"><div class="sec-label" style="margin-bottom:4px">${t('bl_title')}</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:10px">${t('bl_help')}</div>
+        ${todo.length?`<div style="font-size:12px;line-height:1.7;margin-bottom:10px">${todo.map(x=>`<span class="pill" style="margin:0 4px 4px 0;display:inline-block">${esc(x.name)} → @${esc(x.username)}</span>`).join('')}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="bulkLoginPw" type="text" autocapitalize="none" autocomplete="off" placeholder="${t('bl_ph')}" value="${esc(keep)}" style="max-width:220px" /><button class="btn btn-red" onclick="bulkCreateLogins()">${t('bl_go')} (${todo.length})</button></div>`:''}
+        ${clash.length?`<div style="font-size:12px;color:#ef4444;margin-top:10px">${t('bl_clash')}: ${clash.map(esc).join(', ')}</div>`:''}</div>`;
+}
+function bulkCreateLogins(){
+    const pw=document.getElementById('bulkLoginPw').value.trim();
+    if(pw.length<3){toast('Enter a starting password (3+ characters)','#dc2626');return;}
+    const {todo}=bulkLoginPlan();if(!todo.length)return;
+    if(!confirm(`Create ${todo.length} logins? Username is each person's name; they all start with the password you typed.`))return;
+    todo.forEach(x=>{db.ref('installTechLogins').push({personId:x.id,name:x.name,username:x.username,password:pw,disabled:false});AIT_AUDIT.log('roster',{personId:x.id,personName:x.name},'Created login (@'+x.username+')');});
+    const pwEl=document.getElementById('bulkLoginPw');if(pwEl)pwEl.value='';toast(todo.length+' logins created ✓');
+}
 function renderLogins(){
-    renderMgrLogins();
+    renderMgrLogins();renderBulkLogins();
     const el=document.getElementById('loginsBody');const act=activePeople();
     if(!act.length){el.innerHTML='<div class="empty-note">Add installers first.</div>';return;}
     const byPerson={};Object.entries(logins).forEach(([id,r])=>{byPerson[r.personId]={...r,_id:id};});
@@ -1224,7 +1298,7 @@ function saveLogin(){
     if(!username){err.textContent='Enter a username.';return;}
     if(!editId&&!password){err.textContent='Enter a password.';return;}
     if(password&&password.length<3){err.textContent='Password must be at least 3 characters.';return;}
-    const taken=Object.entries(logins).some(([id,r])=>r.username&&r.username.toLowerCase()===username&&id!==editId);if(taken||mgrUsernameTaken(username,'')){err.textContent='That username is taken.';return;}
+    const taken=Object.entries(logins).some(([id,r])=>r.username&&normUser(r.username)===normUser(username)&&id!==editId);if(taken||mgrUsernameTaken(username,'')){err.textContent='That username is taken.';return;}
     const p=people[pid];const data={personId:pid,name:p?p.name:'',username,disabled:false};if(password)data.password=password;
     if(editId){db.ref('installTechLogins/'+editId).once('value',s=>{db.ref('installTechLogins/'+editId).set({...(s.val()||{}),...data});document.getElementById('loginModal').style.display='none';toast('Login updated ✓');});}
     else{db.ref('installTechLogins').push(data);document.getElementById('loginModal').style.display='none';toast('Login created ✓');}
@@ -1326,7 +1400,7 @@ function renderHistory(){
 const SESSION_KEY='ait_session',TIMEOUT_MS=30*60*1000;
 function getSession(){try{return JSON.parse(localStorage.getItem(SESSION_KEY));}catch(e){return null;}}
 function mgrSession(){const s=getSession();return (s&&s.role==='manager'&&(Date.now()-(s.lastActivity||0))<TIMEOUT_MS)?s:null;}
-function mgrUsernameTaken(username,exceptId){return Object.entries(mgrLogins).some(([id,r])=>r.username&&r.username.toLowerCase()===username&&id!==exceptId);}
+function mgrUsernameTaken(username,exceptId){return Object.entries(mgrLogins).some(([id,r])=>r.username&&normUser(r.username)===normUser(username)&&id!==exceptId);}
 function renderMgrLogins(){
     const el=document.getElementById('mgrLoginsBody');if(!el)return;
     const me=mgrSession();const rows=Object.entries(mgrLogins).map(([id,r])=>({id,...r})).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
@@ -1355,7 +1429,7 @@ function saveMgrLogin(){
     if(!username){err.textContent='Enter a username.';return;}
     if(!editId&&!password){err.textContent='Enter a password.';return;}
     if(password&&password.length<3){err.textContent='Password must be at least 3 characters.';return;}
-    const techTaken=Object.values(logins).some(r=>r.username&&r.username.toLowerCase()===username);
+    const techTaken=Object.values(logins).some(r=>r.username&&normUser(r.username)===normUser(username));
     if(techTaken||mgrUsernameTaken(username,editId)){err.textContent='That username is taken.';return;}
     const close=()=>{document.getElementById('mgrLoginModal').style.display='none';};
     if(editId){
