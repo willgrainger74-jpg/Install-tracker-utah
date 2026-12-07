@@ -95,6 +95,13 @@
         .rc-nolink{font-size:12px;color:var(--amber);margin-top:4px;}
         .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:1001;align-items:center;justify-content:center;padding:20px;}
         .modal-box{background:var(--s1);border:1px solid var(--wire);border-top:3px solid var(--red);padding:32px;width:100%;max-width:420px;}
+        /* Popups scroll on their own. A popup taller than the screen (Edit Turn-In on a job with a long
+           piece-rate list) used to be cut off, and swiping moved the page behind it instead.
+           The popup is now the scrolling area, the page behind is frozen while it is open,
+           and it sits above the bottom tab bar instead of underneath it. */
+        .modal{z-index:99995;align-items:flex-start;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:calc(20px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));}
+        .modal-box{margin:auto;}
+        html:has(.modal[style*="flex"]),html:has(.modal[style*="flex"]) body{overflow:hidden;}
         .modal-box .m-title{font-family:'Bebas Neue',sans-serif;font-size:28px;letter-spacing:2px;color:var(--text);margin-bottom:4px;}
         .modal-box label{display:block;font-family:'Oswald',sans-serif;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px;}
         .modal-box input,.modal-box select{width:100%;}
