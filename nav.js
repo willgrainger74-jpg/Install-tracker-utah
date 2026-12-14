@@ -15,7 +15,8 @@
         lookup:'<circle cx="10" cy="10" r="7"/><path d="M21 21l-6-6"/>',
         leaders:'<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
         payroll:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v.01M18 15v.01"/>',
-        manager:'<circle cx="12" cy="12" r="9"/><path d="M8 16l2-6 6-2-2 6z"/>'
+        manager:'<circle cx="12" cy="12" r="9"/><path d="M8 16l2-6 6-2-2 6z"/>',
+        clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
     };
     var svg=function(k){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+I[k]+'</svg>';};
     var TABS=[
@@ -24,14 +25,18 @@
         ['install_recall.html','recall',es?'Rellamadas':'Recalls'],
         ['install_turnins.html','turnin',es?'Entregas':'Turn-In']
     ];
+    // Time Clock on for this state (Arizona to start): Clock takes a spot on the bar and Recalls moves into More
+    var clockOn=(typeof AIT_LOC!=='undefined')&&AIT_LOC.clockOn();
+    var RECALL=TABS[2];
+    if(clockOn)TABS=[TABS[0],['install_clock.html','clock',es?'Reloj':'Clock'],TABS[1],TABS[3]];
     var MORE=[
         ['install_lookup.html','lookup',es?'Buscar Trabajo':'Job Lookup'],
         ['install_leaderboard.html','leaders',es?'Líderes':'Leaderboard'],
         ['install_payroll.html','payroll',es?'N\u00f3mina':'Payroll'],
         ['install_manager.html','manager',es?'Gerente':'Manager']
     ];
+    if(clockOn)MORE.unshift(RECALL);
     var here=(location.pathname.split('/').pop()||'install_index.html');
-    if(here==='index.html')here='install_index.html';
     var inMore=MORE.some(function(m){return m[0]===here;});
     var html='<nav id="abn">'+TABS.map(function(t){
         return '<a class="abn-tab'+(here===t[0]?' on':'')+'" href="'+t[0]+'"><span class="abn-ico">'+svg(t[1])+'</span><span class="abn-lab">'+t[2]+'</span></a>';

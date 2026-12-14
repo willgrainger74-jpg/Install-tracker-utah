@@ -5,9 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#dc2626">
     <link rel="manifest" href="manifest.json">
-    <title>Action Plumbing — Install Tracker</title>
+    <title>Action Install Tracker</title>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="config.js"></script>
+    <script src="rates.js"></script>
+    <script src="clock.js"></script>
     <script src="cards.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
@@ -215,7 +218,20 @@ const I18N={
   login_err:{en:'Wrong username or password',es:'Usuario o contraseña incorrectos'},
   signed_in_as:{en:'Signed in as',es:'Conectado como'},
   logout:{en:'Log out',es:'Cerrar sesión'},
-  active:{en:'✓ Active',es:'✓ Activo'}
+  active:{en:'✓ Active',es:'✓ Activo'},
+  change_loc:{en:'← Change location',es:'← Cambiar ubicación'},
+  tc_on:{en:'On the clock',es:'En turno'},tc_off:{en:'Off the clock',es:'Fuera de turno'},
+  tc_since:{en:'since',es:'desde'},
+  tc_in:{en:'Clock In',es:'Marcar Entrada'},tc_out:{en:'Clock Out',es:'Marcar Salida'},
+  tc_today:{en:'Today',es:'Hoy'},tc_week:{en:'This week',es:'Esta semana'},tc_hrs:{en:'hrs',es:'hrs'},
+  tc_edit:{en:'See or fix my times →',es:'Ver o corregir mis horas →'},
+  tc_missing:{en:'Missing clock-out',es:'Falta marcar salida'},
+  tc_missing_txt:{en:'You never clocked out on',es:'No marcaste salida el'},
+  tc_fix:{en:'Fix it now',es:'Corregir ahora'},
+  tc_err:{en:'Could not save — check your signal and try again',es:'No se pudo guardar — revisa tu señal e intenta de nuevo'},
+  clock_word:{en:'Clock',es:'Reloj'},
+  nav_clock_t:{en:'Time Clock',es:'Reloj Checador'},
+  nav_clock_d:{en:'Clock in and out, see your hours for the week, and fix a time you missed',es:'Marca entrada y salida, ve tus horas de la semana y corrige una hora olvidada'}
 };
 let LANG=localStorage.getItem('aitLang')||'en';
 function t(k){const e=I18N[k];return e?(e[LANG]||e.en):k;}
@@ -244,6 +260,7 @@ function applyStaticLang(){
     </div>
 
     <div id="dueBanner"></div>
+    <div id="clockCard" style="display:none"></div>
 
     <div class="section-divider"><span class="sdl" data-i18n="sec_pay">My Pay</span></div>
     <div class="stat-strip" id="payStrip">
@@ -257,6 +274,12 @@ function applyStaticLang(){
     <div id="actions" style="display:none;">
         <div class="section-divider"><span class="sdl" data-i18n="sec_work">Log Work</span></div>
         <div class="nav-grid">
+            <a href="install_clock.html" class="nav-card fade-up" id="navClock" style="display:none">
+                <span class="nav-card-icon">🕒</span>
+                <div class="nav-card-title" data-i18n="nav_clock_t">Time Clock</div>
+                <div class="nav-card-desc" data-i18n="nav_clock_d">Clock in and out, see your hours for the week, and fix a time you missed</div>
+                <div class="nav-chips"><span class="chip">Clock In</span><span class="chip">Edit Times</span><span class="chip live" id="chipClock" style="display:none"></span></div>
+            </a>
             <a href="install_log.html" class="nav-card fade-up">
                 <span class="nav-card-icon">🔧</span>
                 <div class="nav-card-title" data-i18n="nav_log_t">Log Install</div>
@@ -313,21 +336,7 @@ function applyStaticLang(){
 </div>
 
 <script>
-// ════════════════════════════════════════════════════════════════════
-//  FIREBASE — paste your INSTALL TRACKER project config below.
-//  This app stores everything under install-only keys, so it never
-//  touches the Sales Tracker data even if you reuse the same project.
-// ════════════════════════════════════════════════════════════════════
-firebase.initializeApp({
-    apiKey: "AIzaSyBdTIdrCajlNM4_BYgJxZwFe0KXKgKw7yM",
-    authDomain: "install-tracker-30b1b.firebaseapp.com",
-    databaseURL: "https://install-tracker-30b1b-default-rtdb.firebaseio.com",
-    projectId: "install-tracker-30b1b",
-    storageBucket: "install-tracker-30b1b.firebasestorage.app",
-    messagingSenderId: "160965691779",
-    appId: "1:160965691779:web:c42baf2dd271a275994eb6"
-});
-const db = firebase.database();
+// Firebase + the Utah / Arizona data areas are set up once, in config.js
 
 const DIVISIONS = [
     {key:'underground', name:'Underground',     icon:'⛏️', accent:'var(--ug)'},
@@ -354,9 +363,9 @@ function showLoginScreen(message){
     overlay.style.cssText='position:fixed;inset:0;z-index:99998;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px';
     overlay.innerHTML=`
         <div style="background:var(--s1);border:1px solid var(--wire);border-top:3px solid var(--red);padding:52px 44px;width:100%;max-width:400px;text-align:center">
-            <div style="font-family:'Bebas Neue',sans-serif;font-size:72px;line-height:1;letter-spacing:2px;color:var(--red);margin-bottom:2px">AI</div>
+            <div style="font-family:'Bebas Neue',sans-serif;font-size:72px;line-height:1;letter-spacing:2px;color:var(--red);margin-bottom:2px">${AIT_LOC.key==='arizona'?'AZ':'UT'}</div>
             <div style="font-family:'Bebas Neue',sans-serif;font-size:28px;letter-spacing:4px;color:var(--text);margin-bottom:4px">SIGN IN</div>
-            <div style="font-family:'Oswald',sans-serif;font-size:11px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:var(--muted);margin-bottom:32px">Action Install Tracker</div>
+            <div style="font-family:'Oswald',sans-serif;font-size:11px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:var(--muted);margin-bottom:32px">Action Install Tracker · <span style="color:var(--text)">${AIT_LOC.name}</span></div>
             ${message?`<div style="background:rgba(220,38,38,.12);border:1px solid rgba(220,38,38,.3);color:#ef4444;font-family:'Oswald',sans-serif;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;padding:10px 14px;margin-bottom:20px">${message}</div>`:''}
             <input id="ai-u" type="text" autocomplete="username" placeholder="${t('login_user')}" style="width:100%;background:var(--s3);border:1px solid var(--wire2);color:var(--text);padding:14px;font-family:'Inter',sans-serif;font-size:14px;outline:none;margin-bottom:10px;display:block;transition:border-color .15s" />
             <input id="ai-p" type="password" autocomplete="current-password" placeholder="${t('login_pass')}" style="width:100%;background:var(--s3);border:1px solid var(--wire2);color:var(--text);padding:14px;font-family:'Inter',sans-serif;font-size:14px;outline:none;margin-bottom:6px;display:block;transition:border-color .15s" />
@@ -364,6 +373,7 @@ function showLoginScreen(message){
             <button id="ai-btn" style="width:100%;background:var(--red);color:#fff;font-family:'Oswald',sans-serif;font-size:13px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;padding:15px;border:none;cursor:pointer;transition:background .15s;margin-bottom:20px">${t('login_btn')}</button>
             <a href="install_manager.html" style="font-size:12px;color:var(--faint);text-decoration:none;font-family:'Oswald',sans-serif;letter-spacing:.1em;text-transform:uppercase">Manager Portal →</a>
             <a href="install_payroll.html" style="display:block;margin-top:12px;font-size:12px;color:var(--faint);text-decoration:none;font-family:'Oswald',sans-serif;letter-spacing:.1em;text-transform:uppercase">Payroll →</a>
+            <a href="index.html" style="display:block;margin-top:22px;padding-top:16px;border-top:1px solid var(--wire);font-size:12px;color:var(--muted);text-decoration:none;font-family:'Oswald',sans-serif;letter-spacing:.1em;text-transform:uppercase">${t('change_loc')}</a>
         </div>`;
     document.body.appendChild(overlay);
     const uEl=overlay.querySelector('#ai-u'),pEl=overlay.querySelector('#ai-p'),errEl=overlay.querySelector('#ai-err'),btn=overlay.querySelector('#ai-btn');
@@ -376,13 +386,13 @@ function showLoginScreen(message){
         db.ref('installTechLogins').once('value',snap=>{
             const logins=snap.val()||{};let matched=null;
             Object.entries(logins).forEach(([id,rec])=>{if(!rec.disabled&&rec.username&&nu(rec.username)===user&&rec.password===pass){matched={loginId:id,personId:rec.personId,name:rec.name||rec.username,username:rec.username};}});
-            if(matched){const session={...matched,lastActivity:Date.now()};saveSession(session);localStorage.setItem('installSelectedPerson',matched.personId);selected=matched.personId;overlay.remove();document.querySelector('.page').style.display='';bindActivityTracking();resetLogoutTimer();initApp();}
+            if(matched){const session={...matched,loc:AIT_LOC.key,lastActivity:Date.now()};saveSession(session);localStorage.setItem('installSelectedPerson',matched.personId);selected=matched.personId;overlay.remove();document.querySelector('.page').style.display='';bindActivityTracking();resetLogoutTimer();initApp();}
             else{
                 // not a tech — try the manager logins; a manager goes straight to the Manager Portal
                 db.ref('installManagerLogins').once('value',ms=>{
                     const mgrs=ms.val()||{};let mgr=null;
                     Object.entries(mgrs).forEach(([id,rec])=>{if(!rec.disabled&&rec.username&&nu(rec.username)===user&&rec.password===pass){mgr={role:'manager',loginId:id,name:rec.name||rec.username,username:rec.username};}});
-                    if(mgr){localStorage.removeItem('installSelectedPerson');saveSession({...mgr,lastActivity:Date.now()});location.replace('install_manager.html');}
+                    if(mgr){localStorage.removeItem('installSelectedPerson');saveSession({...mgr,loc:AIT_LOC.key,lastActivity:Date.now()});location.replace('install_manager.html');}
                     else{errEl.textContent=t('login_err');btn.textContent=t('login_btn');btn.disabled=false;pEl.value='';pEl.focus();}
                 });
             }
@@ -393,7 +403,8 @@ function showLoginScreen(message){
 
 (function boot(){
     applyStaticLang();
-    const s=getSession();
+    let s=getSession();
+    if(s&&(s.loc||'utah')!==AIT_LOC.key){clearSession();s=null;} // logins belong to one state
     // a signed-in manager has no installer dashboard — their home is the Manager Portal
     if(s&&s.role==='manager'&&(Date.now()-(s.lastActivity||0))<TIMEOUT_MS){location.replace('install_manager.html');return;}
     if(s&&s.personId&&(Date.now()-(s.lastActivity||0))<TIMEOUT_MS){selected=s.personId;localStorage.setItem('installSelectedPerson',selected);bindActivityTracking();resetLogoutTimer();initApp();}
@@ -420,7 +431,7 @@ function initApp(){
 
     db.ref('installPeople').on('value',snap=>{
         const data=snap.val();
-        people=data?Object.keys(data).filter(k=>!data[k].archived).map(k=>({id:k,name:data[k].name,group:data[k].group||'plumbing',tier:data[k].tier||''})):[];
+        people=data?Object.keys(data).filter(k=>!data[k].archived).map(k=>({id:k,name:data[k].name,group:data[k].group||'plumbing',tier:data[k].tier||'',hourlyRate:data[k].hourlyRate})):[];
         if(selected&&!people.find(p=>p.id===selected)&&people.length){/* keep selection cleared rather than auto-jump */}
         // restore active division for the signed-in person
         if(activeDiv===null){const me=people.find(p=>p.id===selected);if(me)activeDiv=me.group;}
@@ -429,6 +440,44 @@ function initApp(){
     db.ref('installLogs').on('value',snap=>{logs=snap.val()||{};renderStats();});
     db.ref('installSettings/turninCutoff').on('value',snap=>{const v=snap.val()||{};CUTOFF={day:v.day!=null?+v.day:0,hour:v.hour!=null?+v.hour:20,warnDays:v.warnDays!=null?+v.warnDays:2};renderReminder();});
     db.ref('recalls').on('value',snap=>{recalls=snap.val()||{};renderStats();});
+    // time clock: this year's punches (plus the last days of December so week 1's overtime is right)
+    db.ref('timeClock').orderByKey().startAt((new Date().getFullYear()-1)+'-12-20').on('value',snap=>{clockData=snap.val()||{};renderClockCard();renderMyPay();});
+    db.ref('installRates/hourlyTiers').on('value',snap=>{TIER_RATES=snap.val()||{};renderClockCard();renderMyPay();});
+    setInterval(()=>{renderClockCard();if(CLOCKSET.enabled)renderMyPay();},30000);
+}
+
+// ── TIME CLOCK (only when it is switched on for this state — Manager → Time Clock) ──
+let clockData={},TIER_RATES={},CLOCKSET=AIT_CLOCK.settings(AIT_CLOCKSET),_clockBusy=false;
+document.addEventListener('ait-clockset',()=>{CLOCKSET=AIT_CLOCK.settings(AIT_CLOCKSET);renderClockCard();renderMyPay();});
+function meP(){return people.find(p=>p.id===selected);}
+function myClockRate(){return AIT_CLOCK.rateFor(meP(),TIER_RATES);}
+function myClockDays(){return (AIT_CLOCK.calcAll(clockData,CLOCKSET,Date.now(),myClockRate)[selected])||{};}
+function renderClockCard(){
+    const el=document.getElementById('clockCard'),nav=document.getElementById('navClock');if(!el)return;
+    const me=meP(),show=CLOCKSET.enabled&&!!me;
+    if(nav)nav.style.display=show?'':'none';
+    if(!show){el.style.display='none';return;}
+    const now=Date.now(),days=myClockDays(),today=dkOf(new Date()),wk=weekKeys();
+    const open=AIT_CLOCK.openPunch(clockData,selected,now),live=open&&!open.stale;
+    const W=AIT_CLOCK.sum(days,wk[0],wk[6]),tMin=(days[today]||{}).min||0;
+    const stale=AIT_CLOCK.openPunches(clockData,selected,now).filter(o=>o.stale);
+    const loc=LANG==='es'?'es-US':'en-US';
+    const warn=stale.length?`<div class="tc-warn"><b>⚠ ${t('tc_missing')}</b> — ${t('tc_missing_txt')} ${stale.map(o=>AIT_CLOCK.dateOf(o.key).toLocaleDateString(loc,{weekday:'short',month:'numeric',day:'numeric'})).join(', ')}. <a href="install_clock.html?day=${stale[0].key}">${t('tc_fix')} →</a></div>`:'';
+    el.style.display='';
+    el.innerHTML=`<div class="tc-card${live?' on':''}">
+        <div><div class="tc-state"><span class="tc-dot"></span>${live?t('tc_on')+' · '+t('tc_since')+' '+AIT_CLOCK.t12(open.p.in):t('tc_off')}</div>
+            <div class="tc-big">${live?AIT_CLOCK.fmtHM(AIT_CLOCK.mins(open.p,now).min):AIT_CLOCK.fmtHM(tMin)}</div>
+            <div class="tc-sub">${t('tc_today')} <b>${AIT_CLOCK.fmtH(tMin)} ${t('tc_hrs')}</b> · ${t('tc_week')} <b>${AIT_CLOCK.fmtH(W.min)} ${t('tc_hrs')}</b></div></div>
+        <button class="tc-btn${live?' out':''}" id="tcBtn"${_clockBusy?' disabled':''} onclick="clockTap()">${live?t('tc_out'):t('tc_in')}</button>
+        ${warn}<a class="tc-link" href="install_clock.html">${t('tc_edit')}</a></div>`;
+    const chip=document.getElementById('chipClock');if(chip){chip.style.display=W.min?'':'none';chip.textContent=`${AIT_CLOCK.fmtH(W.min)} ${t('tc_hrs')} ${t('week_chip')}`;}
+}
+function clockTap(){
+    if(_clockBusy)return;const me=meP();if(!me)return;
+    const open=AIT_CLOCK.openPunch(clockData,selected),live=open&&!open.stale;
+    _clockBusy=true;renderClockCard();
+    (live?AIT_CLOCK.clockOut(db,open):AIT_CLOCK.clockIn(db,me,myClockRate(),clockData))
+        .catch(e=>{if(!e||e.message!=='open')alert(t('tc_err'));}).then(()=>{_clockBusy=false;renderClockCard();});
 }
 
 function dkOf(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -483,7 +532,7 @@ function renderStats(){
     document.getElementById('recallRate').textContent=totalInstalls?Math.round(totalRecalls/totalInstalls*100)+'%':'0%';
 }
 
-function render(){renderMe();renderActions();renderStats();}
+function render(){renderMe();renderActions();renderStats();renderClockCard();}
 
 const TIER_NAMES={helper1:'Helper 1',helper2:'Helper 2',helper3:'Helper 3',lead1:'Lead 1',lead2:'Lead 2',lead3:'Lead 3'};
 // who is signed in: name · division · tier (each tech only ever sees their own pay)
@@ -491,7 +540,7 @@ function renderMe(){
     const me=people.find(p=>p.id===selected),tag=document.getElementById('loggedInName'),s=getSession();
     if(!tag||!s)return;
     const d=me&&DIVISIONS.find(x=>x.key===me.group);
-    tag.innerHTML=`${t('signed_in_as')} <strong style="color:var(--text)">${me?me.name:s.name}</strong>`+(d?` · <span style="color:${d.accent}">${d.icon} ${t('div_'+d.key)}</span>`:'')+(me&&TIER_NAMES[me.tier]?` · ${TIER_NAMES[me.tier]}`:'');
+    tag.innerHTML=`${t('signed_in_as')} <strong style="color:var(--text)">${me?me.name:s.name}</strong> · ${AIT_LOC.name}`+(d?` · <span style="color:${d.accent}">${d.icon} ${t('div_'+d.key)}</span>`:'')+(me&&TIER_NAMES[me.tier]?` · ${TIER_NAMES[me.tier]}`:'');
 }
 
 // Monday-start week, same as the Weekly Turn-In sheet
@@ -506,14 +555,18 @@ function renderMyPay(){
         Object.values(recalls[k]||{}).forEach(r=>{if((r.personId||r.loggedById)===selected){mine.push(r);rcl++;}});
         mine.forEach(r=>{const p=AIT_CC.split(r);wk+=p.total;piece+=p.piece;hourly+=p.hourly;if(!r.approved)pending+=p.total;if(k===today)td+=p.total;});
     });
+    // time clock pay (zero unless the clock is on and paying for this state)
+    const cDays=CLOCKSET.enabled?myClockDays():{},wkK=weekKeys(),cW=AIT_CLOCK.sum(cDays,wkK[0],wkK[6]),cT=cDays[today]||{pay:0};
+    wk+=cW.pay;pending+=cW.pendPay;td+=cT.pay||0;
     document.getElementById('myWeekPay').textContent=$(wk);
-    document.getElementById('myWeekMeta').textContent=`${t('piece_word')} ${$(piece)} · ${t('hourly_word')} ${$(hourly)} · ${jobs} ${t('jobs_word')}`+(rcl?` · ${rcl} ${t('recalls_word')}`:'');
+    document.getElementById('myWeekMeta').textContent=`${t('piece_word')} ${$(piece)} · ${t('hourly_word')} ${$(hourly)}`+(CLOCKSET.enabled?` · ${t('clock_word')} ${$(cW.pay)} (${AIT_CLOCK.fmtH(cW.min)} ${t('tc_hrs')})`:'')+` · ${jobs} ${t('jobs_word')}`+(rcl?` · ${rcl} ${t('recalls_word')}`:'');
     document.getElementById('myTodayPay').textContent=$(td);
     document.getElementById('myTodayMeta').textContent=`${tdJobs} ${t('jobs_word')} ${t('today_chip')}`;
     document.getElementById('myPendingPay').textContent=$(pending);
     // year to date (calendar year) — everything this person has logged, and how much of it is approved
     const yr=String(new Date().getFullYear());let ytd=0,ytdAppr=0;
     [logs,recalls].forEach((src,isR)=>Object.keys(src).forEach(k=>{if(k.slice(0,4)!==yr)return;Object.values(src[k]||{}).forEach(r=>{if((isR?(r.personId||r.loggedById):r.personId)===selected){const v=AIT_CC.split(r).total;ytd+=v;if(r.approved)ytdAppr+=v;}});}));
+    {const cY=AIT_CLOCK.sum(cDays,yr+'-01-01',yr+'-12-31');ytd+=cY.pay;ytdAppr+=cY.apprPay;}
     document.getElementById('myYtdPay').textContent=$(ytd);
     document.getElementById('myYtdMeta').textContent=`${$(ytdAppr)} ${t('my_ytd_meta')} · ${yr}`;
     const c1=document.getElementById('chipToday'),c2=document.getElementById('chipWeek');

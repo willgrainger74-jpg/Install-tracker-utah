@@ -6,6 +6,7 @@
     <title>Leaderboard — Action Install Tracker</title>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="config.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
@@ -136,17 +137,7 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
 </div>
 
 <script>
-// ════ FIREBASE — paste your INSTALL TRACKER project config (same as install_index.html) ════
-firebase.initializeApp({
-    apiKey: "AIzaSyBdTIdrCajlNM4_BYgJxZwFe0KXKgKw7yM",
-    authDomain: "install-tracker-30b1b.firebaseapp.com",
-    databaseURL: "https://install-tracker-30b1b-default-rtdb.firebaseio.com",
-    projectId: "install-tracker-30b1b",
-    storageBucket: "install-tracker-30b1b.firebasestorage.app",
-    messagingSenderId: "160965691779",
-    appId: "1:160965691779:web:c42baf2dd271a275994eb6"
-});
-const db=firebase.database();
+// Firebase + the Utah / Arizona data areas are set up once, in config.js
 const GROUP_NAMES={underground:'Underground',plumbing:'Plumbing',hvac:'HVAC',electrical:'Electrical'};
 const SESSION_KEY='ait_session',TIMEOUT_MS=30*60*1000;
 function getSession(){try{return JSON.parse(localStorage.getItem(SESSION_KEY));}catch{return null;}}

@@ -1,27 +1,187 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="refresh" content="0; url=install_index.html">
-  <title>Action Install Tracker</title>
-  <script>window.location.replace('install_index.html');</script>
-  <style>
-    html,body{margin:0;height:100%;background:#080808;color:#efefef;
-      font-family:-apple-system,Segoe UI,Roboto,sans-serif;
-      display:flex;align-items:center;justify-content:center;}
-    a{color:#dc2626;}
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0a0a0a">
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#080808">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Installs">
     <link rel="apple-touch-icon" href="icon-180.png">
     <link rel="icon" type="image/png" href="icon-192.png">
+    <title>Action Install Tracker — Select Location</title>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="config.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- ═══════════════════════════════════════════════════════════════
+         LOCATION PICKER — the first screen, every time the app opens.
+         Tiles are copied from the sales tracker's picker (locations.html):
+         the sliced Action / All Pro tile for Utah, the Action tile for
+         Arizona, and a neutral tile for Payroll. One column, stacked.
+         To add a state: add it to AIT_LOCS in config.js and copy a tile.
+         ═══════════════════════════════════════════════════════════════ -->
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        :root {
+            --bg:#0a0a0a; --s1:#141414; --s2:#1a1a1a;
+            --wire:rgba(255,255,255,0.09); --wire2:rgba(255,255,255,0.16);
+            --muted:#777; --faint:#3a3a3a; --text:#f0f0f0;
+            --ap-red:#dc2626;
+        }
+        body { background:var(--bg); color:var(--text); font-family:'Inter',sans-serif; min-height:100vh; overflow-x:hidden; -webkit-font-smoothing:antialiased; }
+        body::after {
+            content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+            background:
+                radial-gradient(70vw 460px at 50% -8%,rgba(255,255,255,.07),transparent 68%),
+                radial-gradient(50vw 420px at 0% 30%,rgba(220,38,38,.07),transparent 70%),
+                radial-gradient(50vw 420px at 100% 62%,rgba(37,117,252,.07),transparent 70%);
+        }
+        .page { max-width:560px; margin:0 auto; position:relative; z-index:2; padding:env(safe-area-inset-top) 20px calc(48px + env(safe-area-inset-bottom)); }
+
+        .hero { padding:40px 0 30px; text-align:center; }
+        .hero-logo { width:clamp(112px,26vw,150px); height:auto; display:block; margin:0 auto 18px; filter:drop-shadow(0 10px 34px rgba(255,255,255,.14)); }
+        .hero-title { font-family:'Bebas Neue',sans-serif; font-size:clamp(36px,9vw,54px); line-height:.95; letter-spacing:3px; color:#fff; }
+        .hero-title .ht-light { color:var(--muted); }
+        .hero-sub { color:var(--muted); font-size:12px; margin-top:12px; font-family:'Oswald',sans-serif; letter-spacing:.22em; text-transform:uppercase; display:inline-flex; align-items:center; gap:12px; }
+        .hero-sub::before, .hero-sub::after { content:''; width:26px; height:1px; background:var(--wire2); }
+
+        /* one column — every box sits on top of the next */
+        .loc-grid { display:grid; grid-template-columns:1fr; gap:16px; }
+        .tile {
+            border:1px solid var(--wire); padding:0; cursor:pointer; text-align:left; font:inherit;
+            width:100%; position:relative; overflow:hidden; display:block; text-decoration:none;
+            border-radius:20px; box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 26px 50px -30px rgba(0,0,0,.95);
+            transition:transform .22s cubic-bezier(.2,.7,.2,1),box-shadow .22s ease,border-color .22s ease;
+            -webkit-tap-highlight-color:transparent;
+        }
+        .tile:hover { transform:translateY(-5px); }
+        .tile:active { transform:translateY(-1px); }
+        .tile .t-bar { height:5px; width:100%; }
+        .tile .t-body { padding:32px 28px 26px; min-height:210px; display:flex; flex-direction:column; }
+        .tile .t-mark { position:absolute; right:-4px; top:2px; font-family:'Bebas Neue',sans-serif; font-size:130px; line-height:1; opacity:.07; pointer-events:none; }
+        .t-name { font-family:'Bebas Neue',sans-serif; font-size:clamp(34px,8vw,42px); letter-spacing:1.5px; line-height:1.02; }
+        .t-region { font-family:'Oswald',sans-serif; font-size:10px; letter-spacing:.22em; text-transform:uppercase; margin-top:7px; }
+        .t-meta { margin-top:auto; padding-top:18px; display:flex; justify-content:space-between; align-items:center; gap:14px; font-size:12px; }
+        .t-enter { font-family:'Oswald',sans-serif; font-size:10px; letter-spacing:.2em; text-transform:uppercase; padding:6px 12px; border-radius:999px; border:1px solid currentColor; transition:color .2s,background .2s; white-space:nowrap; flex:none; }
+
+        /* Action tiles — black / red */
+        .tile.action { background:linear-gradient(160deg,rgba(220,38,38,.12),transparent 42%),#0d0d0d; border-color:rgba(255,255,255,.1); color:#efefef; }
+        .tile.action .t-bar { background:var(--ap-red); }
+        .tile.action .t-mark { color:var(--ap-red); }
+        .tile.action .t-region { color:var(--ap-red); }
+        .tile.action .t-meta { color:#8a8a8a; }
+        .tile.action .t-enter { color:#555; }
+        .tile.action:hover { border-color:rgba(220,38,38,.55); box-shadow:0 30px 60px -28px rgba(220,38,38,.5); }
+        .tile.action:hover .t-enter { color:var(--ap-red); }
+
+        /* Utah = Action + All Pro: sliced corner to corner, Action black on top, All Pro white underneath */
+        .tile.dual .ap-slice { position:absolute; inset:0; z-index:1; pointer-events:none; clip-path:polygon(100% 4.5%, 100% 100%, 0 100%); background:linear-gradient(135deg,#eef2fa 0%,#ffffff 55%); }
+        .tile.dual .ap-slice-line { position:absolute; inset:0; z-index:1; pointer-events:none; clip-path:polygon(100% 0, 100% 4.5%, 0 100%, 0 95.5%); background:#1e3078; }
+        .tile.dual .ap-slice img { position:absolute; right:22px; bottom:36px; width:min(48%,204px); height:auto; }
+        .tile.dual .ap-slice-tag { position:absolute; right:23px; bottom:13px; font-family:'Oswald',sans-serif; font-size:11px; font-weight:600; letter-spacing:.3em; text-transform:uppercase; color:#1e3078; }
+        .tile.dual .t-body { position:relative; z-index:2; }
+        .tile.dual .t-region { max-width:55%; }
+        .tile.dual .t-meta { margin-top:12px; max-width:36%; flex-direction:column; align-items:flex-start; gap:3px; }
+        .tile.dual .t-mark { z-index:0; }
+        .tile.dual .t-enter { border:none; padding:0; }
+
+        /* Payroll — not a location, so it stays neutral white-on-black */
+        .tile.payroll { background:linear-gradient(160deg,rgba(255,255,255,.07),transparent 45%),#0d0d0d; border-color:rgba(255,255,255,.13); color:#f0f0f0; }
+        .tile.payroll .t-bar { background:linear-gradient(90deg,#fff 0 33%,#2b2b2b 33% 66%,#fff 66% 100%); }
+        .tile.payroll .t-mark { color:#fff; opacity:.05; }
+        .tile.payroll .t-body { min-height:0; padding:26px 28px; }
+        .tile.payroll .pay-em { color:var(--muted); }
+        .tile.payroll .t-region { color:#fff; opacity:.55; }
+        .tile.payroll .t-meta { padding-top:14px; color:var(--muted); }
+        .tile.payroll .t-enter { color:#555; }
+        .tile.payroll:hover { border-color:rgba(255,255,255,.28); box-shadow:0 30px 60px -30px rgba(255,255,255,.28); }
+        .tile.payroll:hover .t-enter { color:#fff; }
+
+        .foot { text-align:center; margin-top:26px; color:var(--faint); font-family:'Oswald',sans-serif; font-size:10px; letter-spacing:.22em; text-transform:uppercase; }
+
+        @keyframes hubRise { from { opacity:0; transform:translateY(14px); } }
+        .hero, .tile { animation:hubRise .5s cubic-bezier(.2,.7,.2,1) backwards; }
+        .loc-grid .tile:nth-child(2) { animation-delay:.06s; } .loc-grid .tile:nth-child(3) { animation-delay:.12s; }
+        @media (prefers-reduced-motion:reduce) { .hero, .tile { animation:none; } .tile { transition:none; } }
+    </style>
 </head>
 <body>
-  <p>Loading the Install Tracker… <a href="install_index.html">tap here</a> if it doesn't open.</p>
+<div class="page">
+    <div class="hero">
+        <img src="ag-logo.png" alt="The Action Group" class="hero-logo">
+        <div class="hero-title">ACTION INSTALL <span class="ht-light">TRACKER</span></div>
+        <div class="hero-sub">Select your location</div>
+    </div>
+
+    <div class="loc-grid" id="locGrid">
+        <!-- Utah / All Pro -->
+        <button class="tile action dual" data-id="utah">
+            <div class="t-bar"></div>
+            <div class="t-mark">AP</div>
+            <div class="ap-slice-line" aria-hidden="true"></div>
+            <div class="ap-slice" aria-hidden="true">
+                <img src="allpro-logo.png" alt="All Pro Service Group">
+                <div class="ap-slice-tag">ALL PRO</div>
+            </div>
+            <div class="t-body">
+                <div class="t-name">ACTION <span style="color:var(--ap-red)">UTAH</span></div>
+                <div class="t-region">Action Plumbing · Heating · Air · Electric</div>
+                <div class="t-meta"><span id="cnt-utah">— installers</span><span class="t-enter">Enter →</span></div>
+            </div>
+        </button>
+
+        <!-- Arizona -->
+        <button class="tile action" data-id="arizona">
+            <div class="t-bar"></div>
+            <div class="t-mark">AP</div>
+            <div class="t-body">
+                <div class="t-name">ACTION <span style="color:var(--ap-red)">ARIZONA</span></div>
+                <div class="t-region">Action Plumbing · Heating · Air · Electric</div>
+                <div class="t-meta"><span id="cnt-arizona">— installers</span><span class="t-enter">Enter →</span></div>
+            </div>
+        </button>
+
+        <!-- Payroll (office) -->
+        <button class="tile payroll" data-go="payroll">
+            <div class="t-bar"></div>
+            <div class="t-mark">$</div>
+            <div class="t-body">
+                <div class="t-name">PAY<span class="pay-em">ROLL</span></div>
+                <div class="t-region">Office · password protected</div>
+                <div class="t-meta"><span>Every installer's week · Utah and Arizona</span><span class="t-enter">Enter →</span></div>
+            </div>
+        </button>
+    </div>
+
+    <div class="foot">Installers: pick your state, then sign in</div>
+</div>
+
+<script>
+// Picking a state: remember it for this visit only, then go to that state's sign-in.
+// Choosing a different state than the one last signed into signs that person out (logins belong to one state).
+document.querySelectorAll('.tile[data-id]').forEach(function(el){
+    el.addEventListener('click', function(){
+        AIT_LOC.set(el.dataset.id);
+        location.href = 'install_index.html';
+    });
+});
+// Payroll opens on whichever state was last looked at (Utah the first time) and has its own Utah / Arizona switch.
+document.querySelector('.tile[data-go="payroll"]').addEventListener('click', function(){
+    if (!sessionStorage.getItem('aitLoc')) sessionStorage.setItem('aitLoc', 'utah');
+    location.href = 'install_payroll.html';
+});
+// installer count on each tile
+AIT_LOC.list.forEach(function(l){
+    dbFor(l.key).ref('installPeople').once('value', function(s){
+        var v = s.val() || {}, n = Object.keys(v).filter(function(k){ return v[k] && !v[k].archived; }).length;
+        var el = document.getElementById('cnt-' + l.key);
+        if (el) el.textContent = n + ' installer' + (n === 1 ? '' : 's');
+    });
+});
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function(){}); }
+</script>
 </body>
 </html>

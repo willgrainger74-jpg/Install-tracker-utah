@@ -6,6 +6,8 @@
     <title>Manager — Action Install Tracker</title>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="config.js"></script>
+    <script src="clock.js"></script>
     <script src="rates.js"></script>
     <script src="audit.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -219,6 +221,7 @@ const I18N={
  tab_logins:{en:'🔑 Logins',es:'🔑 Accesos'},
  tab_archived:{en:'🗄️ Archived',es:'🗄️ Archivados'},
  tab_history:{en:'🕘 History',es:'🕘 Historial'},
+ tab_clock:{en:'🕒 Time Clock',es:'🕒 Reloj'},a_time:{en:'Time clock',es:'Reloj'},hist_time:{en:'Time clock',es:'Reloj'},p_clock:{en:'Clock',es:'Reloj'},
  tab_pay:{en:'💰 Pay',es:'💰 Pago'},
  bulk_btn:{en:'📋 Bulk Add',es:'📋 Agregar Varios'},
  bl_title:{en:'Create logins for everyone without one',es:'Crear accesos para todos los que no tienen'},
@@ -342,6 +345,7 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
     <div class="pin-box">
         <div class="pin-icon">🔐</div>
         <div class="pin-title" data-i18n="pin_title">Manager</div>
+        <div id="locPin" style="margin:0 0 14px"></div>
         <div class="pin-sub" data-i18n="pin_sub">Enter PIN to continue</div>
         <input id="pinInput" type="password" class="pin-input" maxlength="10" placeholder="····" />
         <button class="pin-btn" onclick="checkPin()">Unlock</button>
@@ -364,7 +368,8 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
 <div id="managerPortal" class="hidden"><div class="page">
     <div class="hero">
         <a href="install_index.html" class="back" id="portalBack" data-i18n="back">← Dashboard</a>
-        <div class="eyebrow" style="margin-top:14px">Install Manager</div>
+        <div class="eyebrow" style="margin-top:14px">Install Manager · <span id="locName"></span></div>
+        <div id="locTop" style="margin:10px 0 2px"></div>
         <h1><span data-i18n="h1a">Manager </span><em data-i18n="h1b">Portal</em></h1>
         <div id="mgrWho" class="hidden" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;font-family:'Oswald',sans-serif;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)">
             <span><span data-i18n="signed_in_as">Signed in as</span> <strong id="mgrWhoName" style="color:var(--text)"></strong></span>
@@ -377,6 +382,7 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
         <button class="tab-btn" id="tab-recalls" onclick="showTab('recalls')" data-i18n="tab_recalls">↩️ Recall Report</button>
         <button class="tab-btn" id="tab-installs" onclick="showTab('installs')" data-i18n="tab_installs">🔧 Install Report</button>
         <button class="tab-btn" id="tab-turnins" onclick="showTab('turnins')" data-i18n="tab_turnins">⏱️ Turn-Ins</button>
+        <button class="tab-btn" id="tab-clock" onclick="showTab('clock')" data-i18n="tab_clock">🕒 Time Clock</button>
         <button class="tab-btn" id="tab-trends" onclick="showTab('trends')" data-i18n="tab_trends">📈 Trends</button>
         <button class="tab-btn" id="tab-scorecards" onclick="showTab('scorecards')" data-i18n="tab_scorecards">📋 Scorecards</button>
         <button class="tab-btn" id="tab-rates" onclick="showTab('rates')" data-i18n="tab_rates">💲 Rates</button>
@@ -482,6 +488,25 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
         <div id="turninDetail"></div>
     </div>
 
+    <!-- TIME CLOCK -->
+    <div id="tab-clock-content" class="hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+            <div class="sec-title">Time Clock</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <button class="btn btn-outline" onclick="mcWeek(-7)">←</button>
+                <span id="mcRange" style="font-family:'Oswald',sans-serif;font-size:14px;font-weight:600;letter-spacing:.1em;text-transform:uppercase"></span>
+                <button class="btn btn-outline" onclick="mcWeek(7)">→</button>
+                <button class="btn btn-outline" onclick="mcWeek(0)">This Week</button>
+                <button class="btn btn-red" onclick="mcApproveAll()">✓ Approve All Shown</button>
+            </div>
+        </div>
+        <div class="card" style="padding:14px 16px;margin-bottom:16px" id="mcSettings"></div>
+        <div id="mcNow"></div>
+        <div class="g4" id="mcStats" style="margin-bottom:16px"></div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.6">Tap a name to see every punch. You can fix a time, add a missed one, or delete one — every change is written to History. Approving locks the time so the installer can no longer edit it.</div>
+        <div id="mcList"></div>
+    </div>
+
     <!-- TRENDS -->
     <div id="tab-trends-content" class="hidden">
         <div class="sec-title" data-i18n="st_trends">Recall-Rate &amp; Volume Trends</div>
@@ -548,14 +573,14 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
         </div>
         <p style="font-size:12px;color:var(--muted);margin:0 0 14px;line-height:1.6" data-i18n="pay_intro">What each installer has earned so far in the year, from every install and recall logged. Approved is what has been signed off; Pending still needs approval. Tap a name for the month-by-month breakdown.</p>
         <div class="g4" id="payStats" style="margin-bottom:16px"></div>
-        <div class="card" style="padding:0;overflow-x:auto"><table class="dark-table" id="payTable"><thead><tr><th data-i18n="th_installer">Installer</th><th class="r" data-i18n="p_total">Total YTD</th><th class="r" data-i18n="p_month">This Month</th><th class="r" data-i18n="p_piece">Piece</th><th class="r" data-i18n="p_hourly">Hourly</th><th class="r" data-i18n="p_recall">Recalls</th><th class="r" data-i18n="p_hours">Hours</th><th class="r" data-i18n="p_jobs">Installs</th><th class="r" data-i18n="p_appr">Approved</th><th class="r" data-i18n="p_pend">Pending</th></tr></thead><tbody id="payBody"></tbody></table></div>
+        <div class="card" style="padding:0;overflow-x:auto"><table class="dark-table" id="payTable"><thead><tr><th data-i18n="th_installer">Installer</th><th class="r" data-i18n="p_total">Total YTD</th><th class="r" data-i18n="p_month">This Month</th><th class="r" data-i18n="p_piece">Piece</th><th class="r" data-i18n="p_hourly">Hourly</th><th class="r" data-i18n="p_clock">Clock</th><th class="r" data-i18n="p_recall">Recalls</th><th class="r" data-i18n="p_hours">Hours</th><th class="r" data-i18n="p_jobs">Installs</th><th class="r" data-i18n="p_appr">Approved</th><th class="r" data-i18n="p_pend">Pending</th></tr></thead><tbody id="payBody"></tbody></table></div>
     </div>
 
     <div id="tab-history-content" class="hidden">
         <div class="sec-title" data-i18n="st_history">Change History</div>
         <p style="font-size:12px;color:var(--muted);margin:6px 0 14px;line-height:1.6" data-i18n="hist_intro">Every approval, pay edit, deleted entry and rate change — who did it and when. Newest first.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-            <select id="histType" onchange="histLimit=150;renderHistory()"><option value="all" data-i18n="hist_all">All activity</option><option value="appr" data-i18n="hist_appr">Approvals</option><option value="edit" data-i18n="hist_edit">Edits</option><option value="delete" data-i18n="hist_del">Deleted entries</option><option value="rate" data-i18n="hist_rate">Rates &amp; roster</option></select>
+            <select id="histType" onchange="histLimit=150;renderHistory()"><option value="all" data-i18n="hist_all">All activity</option><option value="appr" data-i18n="hist_appr">Approvals</option><option value="edit" data-i18n="hist_edit">Edits</option><option value="time" data-i18n="hist_time">Time clock</option><option value="delete" data-i18n="hist_del">Deleted entries</option><option value="rate" data-i18n="hist_rate">Rates &amp; roster</option></select>
             <select id="histPerson" onchange="histLimit=150;renderHistory()"></select>
             <input id="histSearch" type="text" data-i18n-ph="hist_search" placeholder="Search job #, customer, name…" oninput="histLimit=150;renderHistory()" style="flex:1;min-width:180px" />
         </div>
@@ -615,17 +640,7 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
 <div id="toast"></div>
 
 <script>
-// ════ FIREBASE — paste your INSTALL TRACKER project config (same as install_index.html) ════
-firebase.initializeApp({
-    apiKey: "AIzaSyBdTIdrCajlNM4_BYgJxZwFe0KXKgKw7yM",
-    authDomain: "install-tracker-30b1b.firebaseapp.com",
-    databaseURL: "https://install-tracker-30b1b-default-rtdb.firebaseio.com",
-    projectId: "install-tracker-30b1b",
-    storageBucket: "install-tracker-30b1b.firebasestorage.app",
-    messagingSenderId: "160965691779",
-    appId: "1:160965691779:web:c42baf2dd271a275994eb6"
-});
-const db=firebase.database();
+// Firebase + the Utah / Arizona data areas are set up once, in config.js
 const DEFAULT_PIN='1234';
 const DIVS=[['underground',t('g_underground')],['plumbing',t('g_plumbing')],['hvac',t('g_hvac')],['electrical',t('g_electrical')]];
 const GNAME=Object.fromEntries(DIVS);
@@ -732,7 +747,12 @@ function runLoginImport(){
 }
 
 function initPortal(){
-    runRosterImport();
+    document.getElementById('locName').textContent=AIT_LOC.name;
+    document.getElementById('locTop').innerHTML=AIT_LOC.switcherHTML();
+    sessionStorage.setItem('aitMgrOpen','1');
+    if(AIT_LOC.key==='utah')runRosterImport(); // the Nov 2026 roster/login import was Utah's crew — it never runs for another state
+    db.ref('timeClock').on('value',s=>{clockData=s.val()||{};if(currentTab==='clock'||currentTab==='pay')renderCurrent();});
+    document.addEventListener('ait-clockset',()=>{CLOCKSET=AIT_CLOCK.settings(AIT_CLOCKSET);if(currentTab==='clock'||currentTab==='pay')renderCurrent();});
     db.ref('installPeople').on('value',s=>{people=s.val()||{};renderCurrent();});
     db.ref('installLogs').on('value',s=>{logs=s.val()||{};renderCurrent();if(editOpen)renderEditModal();});
     db.ref('recalls').on('value',s=>{recalls=s.val()||{};renderCurrent();if(editOpen)renderEditModal();});
@@ -749,7 +769,7 @@ function showTab(name){
     document.getElementById('tab-'+name).classList.add('active');
     currentTab=name;renderCurrent();
 }
-function renderCurrent(){({roster:renderRoster,recalls:renderRecalls,installs:renderInstalls,turnins:renderTurnins,trends:renderTrends,scorecards:renderScorecards,rates:renderRates,logins:renderLogins,history:renderHistory,pay:renderPay,archived:renderArchived}[currentTab]||(()=>{}))();}
+function renderCurrent(){({roster:renderRoster,recalls:renderRecalls,installs:renderInstalls,turnins:renderTurnins,clock:renderClock,trends:renderTrends,scorecards:renderScorecards,rates:renderRates,logins:renderLogins,history:renderHistory,pay:renderPay,archived:renderArchived}[currentTab]||(()=>{}))();}
 
 function activePeople(){return Object.entries(people).filter(([id,p])=>!p.archived).map(([id,p])=>({id,...p}));}
 function dkOf(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -1334,13 +1354,22 @@ const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov',
 function payYears(){const ys=new Set([String(new Date().getFullYear())]);Object.keys(logs).concat(Object.keys(recalls)).forEach(k=>{if(/^\d{4}-/.test(k))ys.add(k.slice(0,4));});return [...ys].sort().reverse();}
 function payData(year){
     const by={},nowM=new Date().getMonth(),isThisYear=String(new Date().getFullYear())===year;
-    const slot=pid=>by[pid]||(by[pid]={id:pid,name:(people[pid]||{}).name||'—',group:(people[pid]||{}).group||'',archived:!!(people[pid]||{}).archived,total:0,month:0,piece:0,hourly:0,recall:0,hours:0,jobs:0,recalls:0,appr:0,pend:0,m:Array.from({length:12},()=>({total:0,appr:0,jobs:0}))});
+    const slot=pid=>by[pid]||(by[pid]={id:pid,name:(people[pid]||{}).name||'—',group:(people[pid]||{}).group||'',archived:!!(people[pid]||{}).archived,total:0,month:0,piece:0,hourly:0,clock:0,recall:0,hours:0,jobs:0,recalls:0,appr:0,pend:0,m:Array.from({length:12},()=>({total:0,appr:0,jobs:0}))});
     const add=(pid,r,key,isR)=>{if(!pid)return;const pay=installPay(r),h=parseFloat(r.hours)||0,hp=h*(parseFloat(r.hourlyRate)||0),mi=parseInt(key.slice(5,7))-1;const p=slot(pid);
         p.total+=pay;p.hours+=h;if(isR){p.recall+=pay;p.recalls++;}else{p.hourly+=hp;p.piece+=pay-hp;p.jobs++;}
         if(r.approved)p.appr+=pay;else p.pend+=pay;if(isThisYear&&mi===nowM)p.month+=pay;
         if(p.m[mi]){p.m[mi].total+=pay;if(r.approved)p.m[mi].appr+=pay;if(!isR)p.m[mi].jobs++;}};
     Object.entries(logs).forEach(([key,day])=>{if(key.slice(0,4)!==year)return;Object.values(day||{}).forEach(r=>add(r.personId,r,key,false));});
     Object.entries(recalls).forEach(([key,day])=>{if(key.slice(0,4)!==year)return;Object.values(day||{}).forEach(r=>{if(r.hoursOn||r.pieceOn)add(r.personId||r.loggedById,r,key,true);});});
+    // time clock pay for the year (overtime is figured per Mon–Sun week in clock.js)
+    if(CLOCKSET.enabled){
+        const calc=AIT_CLOCK.calcAll(clockData,CLOCKSET,Date.now(),pid=>personRate(pid));
+        Object.keys(calc).forEach(pid=>Object.values(calc[pid]).forEach(d=>{
+            if(d.key.slice(0,4)!==year||!d.punches.length)return;const p=slot(pid),mi=parseInt(d.key.slice(5,7))-1;
+            p.total+=d.pay;p.clock+=d.pay;p.hours+=d.min/60;p.appr+=d.apprPay;p.pend+=d.pendPay;if(isThisYear&&mi===nowM)p.month+=d.pay;
+            if(p.m[mi]){p.m[mi].total+=d.pay;p.m[mi].appr+=d.apprPay;}
+        }));
+    }
     // every active installer is listed, even at $0, so nobody is missing from the sheet
     activePeople().forEach(p=>slot(p.id));
     return Object.values(by).filter(p=>!p.archived||p.total>0).sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));
@@ -1350,36 +1379,150 @@ function renderPay(){
     const sel=document.getElementById('payYear');const cur=sel.value||String(new Date().getFullYear());
     const ys=payYears();sel.innerHTML=ys.map(y=>`<option value="${y}"${y===cur?' selected':''}>${y}</option>`).join('');
     const year=sel.value,rows=payData(year);
-    const T=rows.reduce((a,p)=>{['total','month','piece','hourly','recall','hours','jobs','appr','pend'].forEach(k=>a[k]+=p[k]);return a;},{total:0,month:0,piece:0,hourly:0,recall:0,hours:0,jobs:0,appr:0,pend:0});
+    const T=rows.reduce((a,p)=>{['total','month','piece','hourly','clock','recall','hours','jobs','appr','pend'].forEach(k=>a[k]+=p[k]);return a;},{total:0,month:0,piece:0,hourly:0,clock:0,recall:0,hours:0,jobs:0,appr:0,pend:0});
     document.getElementById('payStats').innerHTML=`
         <div class="stat-block"><div class="stat-lbl">${t('p_total')} · ${year}</div><div class="stat-num" style="color:var(--green)">${fmt$(T.total)}</div><div class="stat-meta">${t('p_all')}</div></div>
         <div class="stat-block"><div class="stat-lbl">${t('p_appr')}</div><div class="stat-num">${fmt$(T.appr)}</div><div class="stat-meta">${fmt$(T.pend)} ${t('p_pend').toLowerCase()}</div></div>
         <div class="stat-block"><div class="stat-lbl">${t('p_month')}</div><div class="stat-num">${fmt$(T.month)}</div><div class="stat-meta">${MONTHS[new Date().getMonth()]}</div></div>
-        <div class="stat-block"><div class="stat-lbl">${t('p_piece')} / ${t('p_hourly')}</div><div class="stat-num">${fmt$(T.piece)}</div><div class="stat-meta">${fmt$(T.hourly)} ${t('p_hourly').toLowerCase()} · ${fmt$(T.recall)} ${t('p_recall').toLowerCase()}</div></div>`;
+        <div class="stat-block"><div class="stat-lbl">${t('p_piece')} / ${t('p_hourly')}</div><div class="stat-num">${fmt$(T.piece)}</div><div class="stat-meta">${fmt$(T.hourly)} ${t('p_hourly').toLowerCase()} · ${fmt$(T.clock)} ${t('p_clock').toLowerCase()} · ${fmt$(T.recall)} ${t('p_recall').toLowerCase()}</div></div>`;
     const body=document.getElementById('payBody');
     if(!rows.some(p=>p.total>0)&&!rows.length){body.innerHTML=`<tr><td colspan="10"><div class="empty-note">${t('pay_none')}</div></td></tr>`;return;}
     const hrs=n=>Math.round(n*100)/100;
     body.innerHTML=rows.map(p=>{
         const open=payOpen===p.id;
-        let h=`<tr style="cursor:pointer" onclick="togglePay('${p.id}')"><td>${open?'▾':'▸'} ${esc(p.name)} <span class="pill ${p.group}">${GNAME[p.group]||p.group||''}</span>${p.archived?` <span class="pill">${t('pay_archived')}</span>`:''}</td><td class="r" style="color:var(--green);font-weight:700">${fmt$(p.total)}</td><td class="r">${fmt$(p.month)}</td><td class="r">${fmt$(p.piece)}</td><td class="r">${fmt$(p.hourly)}</td><td class="r">${fmt$(p.recall)}</td><td class="r">${hrs(p.hours)}</td><td class="r">${p.jobs}</td><td class="r">${fmt$(p.appr)}</td><td class="r" style="${p.pend?'color:var(--amber,#f59e0b)':''}">${fmt$(p.pend)}</td></tr>`;
-        if(open)h+=`<tr><td colspan="10" style="background:var(--s2);padding:12px 14px"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px">${p.m.map((m,i)=>`<div style="border:1px solid var(--wire);padding:8px 10px;${m.total?'':'opacity:.45'}"><div class="stat-lbl" style="font-size:10px">${MONTHS[i]} · ${m.jobs} ${t('p_jobs').toLowerCase()}</div><div style="font-family:'Bebas Neue',sans-serif;font-size:20px;letter-spacing:1px">${fmt$(m.total)}</div><div style="font-size:10px;color:var(--muted)">${fmt$(m.appr)} ${t('p_appr').toLowerCase()}</div></div>`).join('')}</div></td></tr>`;
+        let h=`<tr style="cursor:pointer" onclick="togglePay('${p.id}')"><td>${open?'▾':'▸'} ${esc(p.name)} <span class="pill ${p.group}">${GNAME[p.group]||p.group||''}</span>${p.archived?` <span class="pill">${t('pay_archived')}</span>`:''}</td><td class="r" style="color:var(--green);font-weight:700">${fmt$(p.total)}</td><td class="r">${fmt$(p.month)}</td><td class="r">${fmt$(p.piece)}</td><td class="r">${fmt$(p.hourly)}</td><td class="r">${fmt$(p.clock)}</td><td class="r">${fmt$(p.recall)}</td><td class="r">${hrs(p.hours)}</td><td class="r">${p.jobs}</td><td class="r">${fmt$(p.appr)}</td><td class="r" style="${p.pend?'color:var(--amber,#f59e0b)':''}">${fmt$(p.pend)}</td></tr>`;
+        if(open)h+=`<tr><td colspan="11" style="background:var(--s2);padding:12px 14px"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px">${p.m.map((m,i)=>`<div style="border:1px solid var(--wire);padding:8px 10px;${m.total?'':'opacity:.45'}"><div class="stat-lbl" style="font-size:10px">${MONTHS[i]} · ${m.jobs} ${t('p_jobs').toLowerCase()}</div><div style="font-family:'Bebas Neue',sans-serif;font-size:20px;letter-spacing:1px">${fmt$(m.total)}</div><div style="font-size:10px;color:var(--muted)">${fmt$(m.appr)} ${t('p_appr').toLowerCase()}</div></div>`).join('')}</div></td></tr>`;
         return h;
-    }).join('')+`<tr style="font-weight:700;border-top:2px solid var(--wire2)"><td>${t('p_all')} · ${rows.length}</td><td class="r" style="color:var(--green)">${fmt$(T.total)}</td><td class="r">${fmt$(T.month)}</td><td class="r">${fmt$(T.piece)}</td><td class="r">${fmt$(T.hourly)}</td><td class="r">${fmt$(T.recall)}</td><td class="r">${hrs(T.hours)}</td><td class="r">${T.jobs}</td><td class="r">${fmt$(T.appr)}</td><td class="r">${fmt$(T.pend)}</td></tr>`;
+    }).join('')+`<tr style="font-weight:700;border-top:2px solid var(--wire2)"><td>${t('p_all')} · ${rows.length}</td><td class="r" style="color:var(--green)">${fmt$(T.total)}</td><td class="r">${fmt$(T.month)}</td><td class="r">${fmt$(T.piece)}</td><td class="r">${fmt$(T.hourly)}</td><td class="r">${fmt$(T.clock)}</td><td class="r">${fmt$(T.recall)}</td><td class="r">${hrs(T.hours)}</td><td class="r">${T.jobs}</td><td class="r">${fmt$(T.appr)}</td><td class="r">${fmt$(T.pend)}</td></tr>`;
 }
 function exportPayCSV(){
     const year=document.getElementById('payYear').value,rows=payData(year);
     const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-    const out=[['Installer','Division','Total YTD','This Month','Piece','Hourly','Recalls','Hours','Installs','Approved','Pending',...MONTHS]];
-    rows.forEach(p=>out.push([p.name,GNAME[p.group]||p.group,p.total.toFixed(2),p.month.toFixed(2),p.piece.toFixed(2),p.hourly.toFixed(2),p.recall.toFixed(2),Math.round(p.hours*100)/100,p.jobs,p.appr.toFixed(2),p.pend.toFixed(2),...p.m.map(m=>m.total.toFixed(2))]));
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download=`install-pay-${year}.csv`;document.body.appendChild(a);a.click();a.remove();toast('CSV downloaded ✓');
+    const out=[['Installer','Division','Total YTD','This Month','Piece','Hourly','Clock','Recalls','Hours','Installs','Approved','Pending',...MONTHS]];
+    rows.forEach(p=>out.push([p.name,GNAME[p.group]||p.group,p.total.toFixed(2),p.month.toFixed(2),p.piece.toFixed(2),p.hourly.toFixed(2),p.clock.toFixed(2),p.recall.toFixed(2),Math.round(p.hours*100)/100,p.jobs,p.appr.toFixed(2),p.pend.toFixed(2),...p.m.map(m=>m.total.toFixed(2))]));
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download=`install-pay-${AIT_LOC.key}-${year}.csv`;document.body.appendChild(a);a.click();a.remove();toast('CSV downloaded ✓');
 }
 
+// ── TIME CLOCK (Manager) ─────────────────────────────────────────────
+// Hours, overtime and clock pay come from clock.js — the same math the installer, turn-in and payroll pages use.
+let clockData={},CLOCKSET=AIT_CLOCK.settings(AIT_CLOCKSET),mcDate=new Date(),mcOpen=null,mcAddOpen=null,mcHeld=false;
+const MC=AIT_CLOCK;
+function mcKeys(){return MC.weekKeys(mcDate);}
+function mcWeek(n){mcDate=n===0?new Date():MC.dateOf(MC.addDays(MC.dk(mcDate),n));mcHeld=false;renderClock();}
+function mcCalc(){return MC.calcAll(clockData,CLOCKSET,Date.now(),pid=>personRate(pid));}
+function mcTyping(){const a=document.activeElement,box=document.getElementById('tab-clock-content');return !!(a&&box&&box.contains(a)&&a.tagName==='INPUT'&&/^(time|number)$/.test(a.type));}
+document.addEventListener('focusout',()=>{if(mcHeld)setTimeout(()=>{if(mcHeld&&!mcTyping()&&currentTab==='clock')renderClock();},160);});
+function mcName(pid){return (people[pid]||{}).name||'';}
+function mcCtx(key,id,p){return {col:'timeClock',dk:key,id:id,personId:(p||{}).personId||'',personName:mcName((p||{}).personId)||(p||{}).name||''};}
+function mcSaveSet(field,val){
+    const cur=AIT_CLOCKSET||{},names={enabled:'Time Clock',pay:'Pay clock hours',otAfter:'Overtime after (hrs/week)',otMult:'Overtime multiplier'};
+    const was=field==='enabled'?CLOCKSET.enabled:field==='pay'?CLOCKSET.payOpt:CLOCKSET[field];
+    if(field==='otAfter'||field==='otMult'){val=parseFloat(val);if(isNaN(val)||val<=0||(field==='otMult'&&val<1)){toast('Enter a valid number','var(--red)');mcHeld=false;renderClock();return;}}
+    if(was===val)return;
+    AIT_AUDIT.log('setting',{},names[field]+' ('+AIT_LOC.name+') — '+(typeof was==='boolean'?(was?'on':'off'):was)+' → '+(typeof val==='boolean'?(val?'on':'off'):val));
+    db.ref('installSettings/clock/'+field).set(val);toast('Saved ✓');
+}
+function renderClock(){
+    if(mcTyping()){mcHeld=true;return;}mcHeld=false;
+    const keys=mcKeys(),k0=keys[0],k6=keys[6],now=Date.now(),calc=mcCalc();
+    document.getElementById('mcRange').textContent=MC.dateOf(k0).toLocaleDateString('en-US',{month:'short',day:'numeric'})+' — '+MC.dateOf(k6).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+    const S=CLOCKSET,chk=(f,on,label)=>`<label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text);font-weight:600"><input type="checkbox" ${on?'checked':''} onchange="mcSaveSet('${f}',this.checked)" style="width:18px;height:18px;accent-color:var(--green)"> ${label}</label>`;
+    document.getElementById('mcSettings').innerHTML=`<div style="display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap;font-family:'Oswald',sans-serif;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">
+        ${chk('enabled',S.enabled,'Time Clock on for '+esc(AIT_LOC.name))}
+        ${S.enabled?chk('pay',S.payOpt,'Pay clock hours at the hourly rate')+`<span>Overtime after <input type="number" step="0.5" min="1" value="${S.otAfter}" onblur="mcSaveSet('otAfter',this.value)" style="width:70px;padding:6px 8px"> hrs / week ×<input type="number" step="0.05" min="1" value="${S.otMult}" onblur="mcSaveSet('otMult',this.value)" style="width:70px;padding:6px 8px"></span>`:''}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5">${S.enabled?(S.payOpt?'Installers clock in and out. Clock hours pay at each person\u2019s hourly rate (Roster tab) and jobs are logged as piece rate only, so the same hours are never paid twice.':'Installers clock in and out and the hours are tracked, but the clock does not pay \u2014 hourly pay still comes from the hours typed on each job.'):'Off: installers in '+esc(AIT_LOC.name)+' don\u2019t see a clock, and pay works from jobs only.'}</div>`;
+    if(!S.enabled){['mcNow','mcStats','mcList'].forEach(id=>document.getElementById(id).innerHTML='');return;}
+    // who is on the clock right now
+    const open=MC.openPunches(clockData,null,now).filter(o=>!o.stale);
+    document.getElementById('mcNow').innerHTML=`<div class="card" style="padding:12px 14px;margin-bottom:16px;border-left:3px solid ${open.length?'var(--green)':'var(--wire2)'}"><div class="stat-lbl" style="margin-bottom:${open.length?8:0}px">● On the clock now — ${open.length}</div>${open.map(o=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--wire);font-size:14px"><span><b>${esc(mcName(o.p.personId)||o.p.name)}</b> · since ${MC.t12(o.p.in)} · ${MC.fmtHM(MC.mins(o.p,now).min)}</span><button class="btn btn-outline" style="padding:6px 12px;font-size:11px;min-height:0" onclick="mcClockOut('${o.key}','${o.id}')">Clock out now</button></div>`).join('')}</div>`;
+    // one row per installer for the week
+    const ids=new Set(activePeople().map(p=>p.id));Object.keys(calc).forEach(pid=>{if(MC.sum(calc[pid],k0,k6).n)ids.add(pid);});
+    const rows=[...ids].map(pid=>({pid,name:mcName(pid)||'Unknown installer',group:(people[pid]||{}).group||'',days:calc[pid]||{},W:MC.sum(calc[pid]||{},k0,k6)})).sort((a,b)=>(b.W.n>0)-(a.W.n>0)||a.name.localeCompare(b.name));
+    const T=rows.reduce((a,r)=>({min:a.min+r.W.min,ot:a.ot+r.W.otMin,pay:a.pay+r.W.pay,pend:a.pend+r.W.nPending,stale:a.stale+r.W.nStale}),{min:0,ot:0,pay:0,pend:0,stale:0});
+    document.getElementById('mcStats').innerHTML=`<div class="stat-block"><div class="stat-lbl">Hours this week</div><div class="stat-num">${MC.fmtH(T.min)}</div><div class="stat-meta">${rows.filter(r=>r.W.n).length} installers</div></div>
+        <div class="stat-block"><div class="stat-lbl">Overtime</div><div class="stat-num"${T.ot?' style="color:var(--amber)"':''}>${MC.fmtH(T.ot)}</div><div class="stat-meta">over ${S.otAfter} hrs</div></div>
+        <div class="stat-block"><div class="stat-lbl">Clock pay</div><div class="stat-num" style="color:var(--green)">${S.pay?fmt$(T.pay):'—'}</div><div class="stat-meta">${S.pay?'at hourly rates':'tracking only'}</div></div>
+        <div class="stat-block"><div class="stat-lbl">To approve</div><div class="stat-num">${T.pend}</div><div class="stat-meta"${T.stale?' style="color:var(--amber)"':''}>${T.stale?T.stale+' missing clock-out':'punches'}</div></div>`;
+    document.getElementById('mcList').innerHTML=rows.map(r=>{
+        const isOpen=mcOpen===r.pid,W=r.W;
+        const state=!W.n?'':(W.nStale?'<span class="pill" style="color:var(--amber);border-color:rgba(245,158,11,.5)">⚠ missing clock-out</span>':W.nPending?`<span class="pill" style="color:var(--amber);border-color:rgba(245,158,11,.5)">${W.nPending} to approve</span>`:'<span class="pill" style="color:var(--green);border-color:rgba(16,185,129,.5)">✓ approved</span>');
+        let h=`<div class="card" style="margin-bottom:10px;overflow:hidden;border-left:3px solid ${!W.n?'var(--wire2)':W.nStale||W.nPending?'var(--amber)':'var(--green)'}">
+            <div onclick="mcToggle('${r.pid}')" style="display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer">
+                <div style="flex:1;min-width:0"><div style="font-family:'Oswald',sans-serif;font-size:16px;font-weight:600;letter-spacing:.05em;text-transform:uppercase">${isOpen?'▾':'▸'} ${esc(r.name)} <span class="pill ${r.group}">${GNAME[r.group]||''}</span></div>
+                    <div style="font-size:12px;color:var(--muted);margin-top:3px">${W.n?`${MC.fmtH(W.regMin)} regular${W.otMin?' + <b style="color:var(--amber)">'+MC.fmtH(W.otMin)+' overtime</b>':''} · ${W.nDays} day${W.nDays===1?'':'s'}${S.pay?' · '+fmt$(personRate(r.pid))+'/hr':''}`:'No time this week'}</div></div>
+                <div style="text-align:right"><div style="font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:.5px;line-height:1">${MC.fmtH(W.min)} <span style="font-size:13px;color:var(--muted)">hrs</span></div>${S.pay&&W.n?`<div style="font-size:13px;color:var(--green);font-weight:600">${fmt$(W.pay)}</div>`:''}${state}</div>
+            </div>`;
+        if(isOpen){
+            h+=`<div style="border-top:1px solid var(--wire);padding:12px 14px 14px">`+keys.map(k=>{const d=r.days[k];if(!d)return '';
+                return `<div class="stat-lbl" style="margin:10px 0 6px;display:flex;justify-content:space-between"><span>${MC.dateOf(k).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})}</span><span>${MC.fmtH(d.min)} hrs${d.otMin?' · '+MC.fmtH(d.otMin)+' OT':''}${S.pay?' · '+fmt$(d.pay):''}</span></div>`+d.punches.map(x=>{const p=x.p;
+                    const tags=[x.live&&'<span class="tc-tag live">● on the clock</span>',x.stale&&'<span class="tc-tag warn">⚠ missing clock-out</span>',p.manual&&`<span class="tc-tag">added by hand${p.editedBy?' · '+esc(p.editedBy):''}</span>`,p.edited&&`<span class="tc-tag">edited${p.editedBy?' · '+esc(p.editedBy):''}${p.origIn?' · was in '+MC.t12(p.origIn):''}${p.origOut?' · was out '+MC.t12(p.origOut):''}</span>`,p.approved&&`<span class="tc-tag ok">✓ ${esc(p.approvedBy||'approved')}</span>`].filter(Boolean).join('');
+                    return `<div class="tc-row${x.live?' live':''}${x.stale?' stale':''}${p.approved?' locked':''}">
+                        <div><label>Clock In</label><input type="time" value="${MC.toInput(p.in)}" onblur="mcSetIn('${k}','${x.id}',this.value)"></div>
+                        <div><label>Clock Out</label><input type="time" value="${MC.toInput(p.out)}" onblur="mcSetOut('${k}','${x.id}',this.value)"></div>
+                        <div class="tc-dur">${x.stale?'—':MC.fmtHM(x.min)}</div>
+                        <div class="tc-foot"><div class="tc-tags">${tags}</div><div style="display:flex;gap:6px">${p.out?`<button class="tc-del" style="color:${p.approved?'var(--muted)':'var(--green)'};border-color:currentColor" onclick="mcApprove('${k}','${x.id}',${p.approved?'false':'true'})">${p.approved?'Unapprove':'✓ Approve'}</button>`:''}<button class="tc-del" onclick="mcDel('${k}','${x.id}')">Delete</button></div></div></div>`;}).join('');
+            }).join('')+(W.n?'':'<div class="empty-note" style="padding:12px">No time this week.</div>')+
+            (mcAddOpen===r.pid?`<div class="tc-add" style="grid-template-columns:1.2fr 1fr 1fr auto"><div><label>Day</label><select id="mcAddDay">${keys.filter(k=>k<=MC.dk(new Date())).map(k=>`<option value="${k}">${MC.dateOf(k).toLocaleDateString('en-US',{weekday:'short',month:'numeric',day:'numeric'})}</option>`).join('')}</select></div><div><label>Clock In</label><input type="time" id="mcAddIn"></div><div><label>Clock Out</label><input type="time" id="mcAddOut"></div><button class="tc-save" onclick="mcAdd('${r.pid}')">Save</button></div>`
+                :`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-outline" onclick="mcAddOpen='${r.pid}';mcHeld=false;renderClock()">+ Add time</button>${W.nPending?`<button class="btn btn-red" onclick="mcApproveWeek('${r.pid}')">✓ Approve ${esc(r.name)}'s week</button>`:''}</div>`)+`</div>`;
+        }
+        return h+'</div>';
+    }).join('')||'<div class="empty-note">No installers on the roster yet.</div>';
+}
+function mcToggle(pid){mcOpen=mcOpen===pid?null:pid;mcAddOpen=null;mcHeld=false;renderClock();}
+function mcP(key,id){return (clockData[key]||{})[id];}
+function mcFail(m){toast(m,'var(--red)');mcHeld=false;setTimeout(renderClock,0);}
+function mcStamp(){return {edited:true,editedBy:approverName(),editedAt:Date.now()};}
+function mcSetIn(key,id,val){
+    const p=mcP(key,id);if(!p||val===MC.toInput(p.in))return;
+    const n=MC.fromInput(key,val),now=Date.now();
+    if(n==null)return mcFail('Enter a time');if(n>now)return mcFail("That time hasn't happened yet");
+    if(p.out&&n>=p.out)return mcFail('Clock-in has to be before clock-out');
+    if(MC.overlaps(clockData,p.personId,n,p.out||null,id,now))return mcFail('That overlaps another time entry');
+    const u=Object.assign({in:n},mcStamp());if(p.origIn==null)u.origIn=p.in;
+    AIT_AUDIT.log('time',mcCtx(key,id,p),'Clock-in '+MC.t12(p.in)+' → '+MC.t12(n));
+    db.ref('timeClock/'+key+'/'+id).update(u);toast('Saved ✓');
+}
+function mcSetOut(key,id,val){
+    const p=mcP(key,id);if(!p||val===MC.toInput(p.out))return;
+    if(!val)return mcFail('Enter a time');
+    const n=MC.outFromInput(key,val,p.in),now=Date.now();
+    if(n==null)return mcFail('Enter a time');if(n>now+60000)return mcFail("That time hasn't happened yet");
+    if(n-p.in>24*3600*1000)return mcFail("A shift can't be longer than 24 hours");
+    if(MC.overlaps(clockData,p.personId,p.in,n,id,now))return mcFail('That overlaps another time entry');
+    const u=Object.assign({out:n},mcStamp());if(p.out&&p.origOut==null)u.origOut=p.out;
+    AIT_AUDIT.log('time',mcCtx(key,id,p),'Clock-out '+(p.out?MC.t12(p.out):'(none)')+' → '+MC.t12(n));
+    db.ref('timeClock/'+key+'/'+id).update(u);toast('Saved ✓');
+}
+function mcClockOut(key,id){const p=mcP(key,id);if(!p||p.out)return;if(!confirm('Clock '+(mcName(p.personId)||p.name)+' out now?'))return;AIT_AUDIT.log('time',mcCtx(key,id,p),'Clocked out by manager at '+MC.t12(Date.now()));db.ref('timeClock/'+key+'/'+id).update(Object.assign({out:Date.now()},mcStamp()));toast('Clocked out ✓');}
+function mcDel(key,id){const p=mcP(key,id);if(!p)return;if(!confirm('Delete this time entry?'))return;AIT_AUDIT.log('delete',mcCtx(key,id,p),'Deleted time entry '+MC.t12(p.in)+' – '+(p.out?MC.t12(p.out):'(no clock-out)')+' ('+MC.fmtH(MC.mins(p).min)+' hrs)');db.ref('timeClock/'+key+'/'+id).remove();toast('Deleted');}
+function mcAdd(pid){
+    const key=document.getElementById('mcAddDay').value,a=MC.fromInput(key,document.getElementById('mcAddIn').value),now=Date.now();
+    const b=a==null?null:MC.outFromInput(key,document.getElementById('mcAddOut').value,a);
+    if(a==null||b==null)return toast('Enter both times','var(--red)');
+    if(a>now||b>now+60000)return toast("That time hasn't happened yet",'var(--red)');
+    if(b-a>24*3600*1000)return toast("A shift can't be longer than 24 hours",'var(--red)');
+    if(MC.overlaps(clockData,pid,a,b,null,now))return toast('That overlaps another time entry','var(--red)');
+    const rec={personId:pid,name:mcName(pid),in:a,out:b,rate:personRate(pid),manual:true,editedBy:approverName(),ts:now};
+    const ref=db.ref('timeClock/'+key).push(rec);
+    AIT_AUDIT.log('time',mcCtx(key,ref.key,rec),'Added time by hand '+MC.t12(a)+' – '+MC.t12(b)+' ('+MC.fmtH(Math.round((b-a)/60000))+' hrs)');
+    mcAddOpen=null;mcHeld=false;toast('Time added ✓');renderClock();
+}
+function mcApprove(key,id,val,quiet){
+    const p=mcP(key,id);if(!p||!p.out)return;
+    AIT_AUDIT.log(val?'approve':'unapprove',mcCtx(key,id,p),(val?'Approved':'Unapproved')+' time '+MC.t12(p.in)+' – '+MC.t12(p.out)+' ('+MC.fmtH(MC.mins(p).min)+' hrs)');
+    db.ref('timeClock/'+key+'/'+id).update(val?{approved:true,approvedBy:approverName(),approvedAt:Date.now()}:{approved:null,approvedBy:null,approvedAt:null});
+    if(!quiet)toast(val?'Approved ✓':'Unapproved','var(--green)');
+}
+function mcPending(pid){const out=[];mcKeys().forEach(k=>Object.entries(clockData[k]||{}).forEach(([id,p])=>{if(p&&p.out&&!p.approved&&(!pid||p.personId===pid))out.push([k,id]);}));return out;}
+function mcApproveWeek(pid){const list=mcPending(pid);if(!list.length)return;list.forEach(([k,id])=>mcApprove(k,id,true,true));toast(list.length+' approved ✓');}
+function mcApproveAll(){const list=mcPending(null);if(!list.length)return toast('Nothing to approve this week','var(--muted)');if(!confirm('Approve all '+list.length+' finished punches for this week?'))return;list.forEach(([k,id])=>mcApprove(k,id,true,true));toast(list.length+' approved ✓');}
+
 // ── HISTORY (who approved, who edited what, rate changes) ──
-const ACT_COLOR={approve:'var(--green)',unapprove:'var(--amber,#f59e0b)',delete:'#ef4444',rate:'#3b82f6',edit:'var(--text)',roster:'var(--muted)'};
+const ACT_COLOR={time:'#a855f7',approve:'var(--green)',unapprove:'var(--amber,#f59e0b)',delete:'#ef4444',rate:'#3b82f6',edit:'var(--text)',roster:'var(--muted)'};
 function histWhen(ts){const d=new Date(ts||0);return d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+'<br>'+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});}
 function histRowHTML(a,withCtx){
     const bits=[];
-    if(withCtx){if(a.personName)bits.push(esc(a.personName));if(a.col)bits.push(a.col==='recalls'?'↩ Recall':'Install');if(a.job)bits.push('#'+esc(a.job));if(a.customer)bits.push(esc(a.customer));if(a.dk)bits.push(new Date(a.dk+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}));}
+    if(withCtx){if(a.personName)bits.push(esc(a.personName));if(a.col)bits.push(a.col==='recalls'?'↩ Recall':(a.col==='timeClock'?'🕒 Time clock':'Install'));if(a.job)bits.push('#'+esc(a.job));if(a.customer)bits.push(esc(a.customer));if(a.dk)bits.push(new Date(a.dk+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}));}
     return `<div class="hist-row ${esc(a.action)}"><div class="hist-when">${histWhen(a.ts)}</div><div class="hist-main"><b>${esc(a.by||'—')}</b> <span class="pill" style="font-size:9px">${t(a.role==='tech'?'role_tech':'role_manager')}</span> <span class="hist-act" style="color:${ACT_COLOR[a.action]||'var(--text)'}">${t('a_'+a.action)}</span>${a.detail?' — '+esc(a.detail):''}${bits.length?`<div class="hist-ctx">${bits.join(' · ')}</div>`:''}</div></div>`;
 }
 function entryHistoryHTML(col,id){
@@ -1391,7 +1534,7 @@ function renderHistory(){
     const names=Object.entries(people).map(([id,p])=>[id,p.name||'—']).sort((a,b)=>a[1].localeCompare(b[1]));
     sel.innerHTML=`<option value="">${t('hist_everyone')}</option>`+names.map(([id,n])=>`<option value="${id}"${cur===id?' selected':''}>${esc(n)}</option>`).join('');
     const type=document.getElementById('histType').value,q=document.getElementById('histSearch').value.trim().toLowerCase();
-    const TYPES={appr:['approve','unapprove'],edit:['edit'],delete:['delete'],rate:['rate','roster','setting']};
+    const TYPES={time:['time'],appr:['approve','unapprove'],edit:['edit'],delete:['delete'],rate:['rate','roster','setting']};
     const rows=audit.filter(a=>{
         if(type!=='all'&&!(TYPES[type]||[]).includes(a.action))return false;
         if(cur&&a.personId!==cur)return false;
@@ -1459,7 +1602,7 @@ function showMgrWho(){const s=mgrSession();const w=document.getElementById('mgrW
 function mgrLogout(msg){clearTimeout(_mgrTimer);localStorage.removeItem(SESSION_KEY);localStorage.removeItem('installSelectedPerson');location.replace('install_index.html');}
 function mgrTouch(){const s=getSession();if(!s||s.role!=='manager')return;clearTimeout(_mgrTimer);_mgrTimer=setTimeout(mgrLogout,TIMEOUT_MS);if(Date.now()-_mgrLastWrite>5000){_mgrLastWrite=Date.now();s.lastActivity=Date.now();localStorage.setItem(SESSION_KEY,JSON.stringify(s));}}
 // if this manager's login is removed or disabled while they're in the portal, sign them out
-function mgrSessionStillValid(){const s=getSession();if(!s||s.role!=='manager')return;const r=mgrLogins[s.loginId];if(!r||r.disabled)mgrLogout();}
+function mgrSessionStillValid(){const s=getSession();if(!s||s.role!=='manager')return;if((s.loc||'utah')!==AIT_LOC.key)return; /* looking at the other state: their login lives in their own state's list */const r=mgrLogins[s.loginId];if(!r||r.disabled)mgrLogout();}
 (function mgrBoot(){
     const s=mgrSession();
     if(!s){const raw=getSession();if(raw&&raw.role==='manager'){localStorage.removeItem(SESSION_KEY);}return;}
@@ -1471,6 +1614,13 @@ function mgrSessionStillValid(){const s=getSession();if(!s||s.role!=='manager')r
 })();
 
 let _tt;function toast(msg,color){const t=document.getElementById('toast');t.textContent=msg;t.style.background=color||'var(--green)';t.classList.add('show');clearTimeout(_tt);_tt=setTimeout(()=>t.classList.remove('show'),2400);}
+document.getElementById('locPin').innerHTML=AIT_LOC.switcherHTML();
+(function afterSwitch(){
+    const sw=sessionStorage.getItem('aitLocSwitch')==='1';sessionStorage.removeItem('aitLocSwitch');
+    if(sw&&sessionStorage.getItem('aitMgrOpen')==='1'&&document.getElementById('managerPortal').classList.contains('hidden')){
+        document.getElementById('pinScreen').classList.add('hidden');document.getElementById('managerPortal').classList.remove('hidden');initPortal();
+    }
+})();
 setTimeout(()=>document.getElementById('pinInput').focus(),100);
 </script>
 

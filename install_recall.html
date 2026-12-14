@@ -6,6 +6,7 @@
     <title>Log Recalls — Action Install Tracker</title>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="config.js"></script>
     <script src="rates.js"></script>
     <script src="cards.js"></script>
     <script src="audit.js"></script>
@@ -153,6 +154,7 @@ function toggleTheme(){var c=localStorage.getItem('aitTheme')||'dark';applyTheme
 
 <script>
 const I18N={
+ clock_hours_note:{en:'⏱ Hours come from your Time Clock — jobs are piece rate only.',es:'⏱ Las horas salen de tu Reloj Checador — los trabajos son solo por pieza.'},
  h1a:{en:'Log ',es:'Registrar '},
  h1b:{en:'Recalls',es:'Rellamadas'},
  back:{en:'← Dashboard',es:'← Tablero'},
@@ -250,16 +252,7 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
 </div>
 
 <script>
-firebase.initializeApp({
-    apiKey: "AIzaSyBdTIdrCajlNM4_BYgJxZwFe0KXKgKw7yM",
-    authDomain: "install-tracker-30b1b.firebaseapp.com",
-    databaseURL: "https://install-tracker-30b1b-default-rtdb.firebaseio.com",
-    projectId: "install-tracker-30b1b",
-    storageBucket: "install-tracker-30b1b.firebasestorage.app",
-    messagingSenderId: "160965691779",
-    appId: "1:160965691779:web:c42baf2dd271a275994eb6"
-});
-const db=firebase.database();
+// Firebase + the Utah / Arizona data areas are set up once, in config.js
 
 const GROUP_NAMES={underground:'Underground',plumbing:'Plumbing Install',hvac:'HVAC Install',electrical:'Electrical Install'};
 
@@ -373,7 +366,7 @@ function recallCard(c,i){
         <div class="fault-grid">${faultBtns}</div>
         <div class="field" style="margin-top:12px"><label>${t('lbl_notes')}</label><textarea rows="2"${dis} onchange="updateRec('${c.id}','notes',this.value)" placeholder="${t('ph_notes')}">${esc(c.notes)}</textarea></div>
         <hr class="divider"><div class="section-label">${t('pay_section')}</div>
-        <div class="paytoggles"><label class="check-row pay-toggle"><input type="checkbox" ${hoursOn?'checked':''}${dis} onchange="toggleHours('${c.id}',this.checked)"><span>\ud83d\udcb5 ${t('opt_hours')}</span></label><label class="check-row pay-toggle"><input type="checkbox" ${pieceOn?'checked':''}${dis} onchange="togglePieceSection('${c.id}',this.checked)"><span>\ud83d\udd27 ${t('opt_piece')}</span></label></div>
+        <div class="paytoggles">${(hoursOn||!AIT_LOC.clockPays())?`<label class="check-row pay-toggle"><input type="checkbox" ${hoursOn?'checked':''}${dis} onchange="toggleHours('${c.id}',this.checked)"><span>\ud83d\udcb5 ${t('opt_hours')}</span></label>`:`<a href="install_clock.html" class="check-row pay-toggle" style="text-decoration:none"><span style="text-transform:none;letter-spacing:.02em;font-family:Inter,sans-serif;font-size:12.5px;color:var(--muted)">${t('clock_hours_note')}</span></a>`}<label class="check-row pay-toggle"><input type="checkbox" ${pieceOn?'checked':''}${dis} onchange="togglePieceSection('${c.id}',this.checked)"><span>\ud83d\udd27 ${t('opt_piece')}</span></label></div>
         ${hoursBlock}${pieceBlock}${payLine}
         ${AIT_CC.doneBtn(c.id)}
     </div>`;
@@ -395,6 +388,7 @@ document.getElementById('prevWeek').onclick=()=>{currentDate=new Date(currentDat
 document.getElementById('nextWeek').onclick=()=>{currentDate=new Date(currentDate.getTime()+7*864e5);selectedDate=null;hideExtras();renderCalendar();};
 </script>
 
+<script>document.addEventListener('ait-clockset',function(){if(window.AIT_CC)AIT_CC.redraw();});</script>
 <script src="nav.js"></script>
 </body>
 </html>

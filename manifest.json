@@ -2,7 +2,7 @@
   "name": "Action Install Tracker",
   "short_name": "Installs",
   "description": "Action Plumbing, Heating, Air & Electric \u2014 install crew tracker",
-  "start_url": "install_index.html",
+  "start_url": "index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

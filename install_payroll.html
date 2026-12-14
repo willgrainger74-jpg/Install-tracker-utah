@@ -6,6 +6,8 @@
     <title>Payroll — Action Install Tracker</title>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="config.js"></script>
+    <script src="clock.js"></script>
     <script src="rates.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
@@ -124,11 +126,12 @@ function toggleTheme(){applyTheme((localStorage.getItem('aitTheme')||'dark')==='
     <div class="pin-box">
         <div style="font-size:40px;margin-bottom:6px">💵</div>
         <div class="pin-title">Payroll</div>
+        <div id="locGate" style="margin:10px 0 14px"></div>
         <div class="pin-sub">Enter password to continue</div>
         <input class="pin-input" id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="····">
         <div class="pin-err" id="pinErr"></div>
         <button class="pin-btn" id="pinBtn">Unlock</button>
-        <a class="pin-back" href="install_index.html">← Back to dashboard</a>
+        <a class="pin-back" href="index.html">← Back to locations</a>
     </div>
 </div>
 
@@ -137,6 +140,7 @@ function toggleTheme(){applyTheme((localStorage.getItem('aitTheme')||'dark')==='
         <div>
             <div class="page-title">Pay<em>roll</em></div>
             <div class="page-sub">Every installer · one week at a time</div>
+            <div id="locTop" style="margin-top:12px"></div>
         </div>
         <a href="install_index.html" class="back-btn">← Dashboard</a>
     </div>
@@ -168,22 +172,12 @@ function toggleTheme(){applyTheme((localStorage.getItem('aitTheme')||'dark')==='
 </div>
 
 <script>
-// ════ FIREBASE — Install Tracker project (same as the rest of the app) ════
-firebase.initializeApp({
-    apiKey: "AIzaSyBdTIdrCajlNM4_BYgJxZwFe0KXKgKw7yM",
-    authDomain: "install-tracker-30b1b.firebaseapp.com",
-    databaseURL: "https://install-tracker-30b1b-default-rtdb.firebaseio.com",
-    projectId: "install-tracker-30b1b",
-    storageBucket: "install-tracker-30b1b.firebasestorage.app",
-    messagingSenderId: "160965691779",
-    appId: "1:160965691779:web:c42baf2dd271a275994eb6"
-});
-const db=firebase.database();
+// Firebase + the Utah / Arizona data areas are set up once, in config.js
 
 // ════ PASSWORD ════
 // Default is 1234. To change it, set the key "installPayrollPin" in Firebase (or edit DEFAULT_PIN here).
 const DEFAULT_PIN='1234';
-function unlock(){document.getElementById('gate').style.display='none';document.getElementById('page').style.display='';sessionStorage.setItem('aitPayrollOk','1');load();}
+function unlock(){document.getElementById('gate').style.display='none';document.getElementById('page').style.display='';sessionStorage.setItem('aitPayrollOk_'+AIT_LOC.key,'1');load();}
 function tryPin(){
     const v=document.getElementById('pinInput').value.trim(),err=document.getElementById('pinErr');
     db.ref('installPayrollPin').once('value',s=>{
@@ -193,6 +187,12 @@ function tryPin(){
 }
 document.getElementById('pinBtn').onclick=tryPin;
 document.getElementById('pinInput').addEventListener('keypress',e=>{if(e.key==='Enter')tryPin();});
+
+// Utah / Arizona switch — each state has its own installers, its own pay and its own payroll password
+document.getElementById('locGate').innerHTML=AIT_LOC.switcherHTML();
+document.getElementById('locTop').innerHTML=AIT_LOC.switcherHTML();
+let CSET=AIT_CLOCK.settings(AIT_CLOCKSET);
+document.addEventListener('ait-clockset',()=>{CSET=AIT_CLOCK.settings(AIT_CLOCKSET);if(document.getElementById('page').style.display!=='none')load();});
 
 // ════ HELPERS ════
 const DIV={underground:['Underground','var(--amber)'],plumbing:['Plumbing','var(--blue)'],hvac:['HVAC','var(--green)'],electrical:['Electrical','var(--purple)']};
@@ -219,17 +219,19 @@ function load(){
     const week=getWeek(currentDate);
     const range=`${week[0].toLocaleDateString('en-US',{month:'short',day:'numeric'})} — ${week[6].toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}`;
     document.getElementById('weekRange').textContent=range.toUpperCase();
-    document.getElementById('printHead').textContent='Action Install — Payroll · '+range;
+    document.getElementById('printHead').textContent='Action Install '+AIT_LOC.name+' — Payroll · '+range;
     document.getElementById('list').innerHTML='<div class="empty-note">Loading…</div>';
     const token=load.token=Date.now()+Math.random();
     Promise.all([db.ref('installPeople').once('value'),
         ...week.map(d=>db.ref('installLogs/'+dk(d)).once('value')),
-        ...week.map(d=>db.ref('recalls/'+dk(d)).once('value'))
+        ...week.map(d=>db.ref('recalls/'+dk(d)).once('value')),
+        db.ref('timeClock').orderByKey().startAt(dk(week[0])).endAt(dk(week[6])).once('value'),   // res[15] — the week's punches
+        db.ref('installRates/hourlyTiers').once('value')                                           // res[16]
     ]).then(res=>{
         if(load.token!==token)return; // a newer week was requested
         people=res[0].val()||{};
         const by={};
-        const slot=pid=>by[pid]||(by[pid]={id:pid,jobs:[],piece:0,hourly:0,hours:0,recall:0,total:0,pending:0,nInst:0,nRec:0,instHours:0});
+        const slot=pid=>by[pid]||(by[pid]={id:pid,jobs:[],piece:0,hourly:0,hours:0,recall:0,total:0,pending:0,nInst:0,nRec:0,instHours:0,clock:AIT_CLOCK.sum({}),clockDays:[]});
         week.forEach((d,i)=>{
             Object.entries(res[1+i].val()||{}).forEach(([id,r])=>{
                 if(!r.personId)return;
@@ -248,10 +250,18 @@ function load(){
                 p.recall+=piece+hourly;p.hours+=hrs;p.total+=piece+hourly;p.nRec++;if(!r.approved)p.pending+=piece+hourly;
             });
         });
+        // time clock: hours, overtime and clock pay for the week (math lives in clock.js)
+        CSET=AIT_CLOCK.settings(AIT_CLOCKSET);
+        if(CSET.enabled){
+            const calc=AIT_CLOCK.calcAll(res[15].val()||{},CSET,Date.now(),pid=>AIT_CLOCK.rateFor(people[pid],res[16].val()||{}));
+            Object.keys(calc).forEach(pid=>{const p=slot(pid),days=calc[pid];
+                p.clock=AIT_CLOCK.sum(days,dk(week[0]),dk(week[6]));p.clockDays=week.map(d=>days[dk(d)]).filter(Boolean);
+                p.total+=p.clock.pay;p.pending+=p.clock.pendPay;});
+        }
         // every active installer shows, even at $0; archived people show only if they have pay this week
         Object.keys(people).forEach(pid=>{if(!people[pid].archived)slot(pid);});
         rows=Object.values(by).map(p=>{const m=people[p.id]||{};const first=p.jobs[0]&&p.jobs[0].r;
-            return {...p,name:m.name||(first&&first.installerName)||'Unknown installer',group:m.group||(first&&(first.group||first.division))||'',tier:m.tier||''};});
+            return {...p,name:m.name||(first&&first.installerName)||(p.clockDays[0]&&p.clockDays[0].punches[0].p.name)||'Unknown installer',group:m.group||(first&&(first.group||first.division))||'',tier:m.tier||''};});
         rows.forEach(p=>p.jobs.sort((a,b)=>(a.d-b.d)||(a.ts-b.ts)));
         rows.sort((a,b)=>(b.total>0)-(a.total>0)||a.name.localeCompare(b.name));
         render();
@@ -276,25 +286,30 @@ function render(){
     document.getElementById('sTotal').textContent=$2(T.total);
     document.getElementById('sTotalMeta').textContent=T.pending?`${$2(T.pending)} not approved yet`:(T.total?'All approved':'Nothing logged');
     document.getElementById('sPiece').textContent=$2(T.piece);
-    document.getElementById('sHourly').textContent=$2(T.hourly);
-    document.getElementById('sHourlyMeta').textContent=`${T.hours} hrs on installs`;
+    const CT=rows.reduce((a,p)=>({pay:a.pay+p.clock.pay,min:a.min+p.clock.min,ot:a.ot+p.clock.otMin}),{pay:0,min:0,ot:0});
+    document.getElementById('sHourly').textContent=$2(T.hourly+CT.pay);
+    document.getElementById('sHourlyMeta').textContent=CSET.enabled?`${AIT_CLOCK.fmtH(CT.min)} clock hrs`+(CT.ot?` · ${AIT_CLOCK.fmtH(CT.ot)} overtime`:'')+(T.hours?` · ${T.hours} job hrs`:''):`${T.hours} hrs on installs`;
+    const has=p=>p.jobs.length||p.clock.n;
+    const clockHTML=p=>!p.clock.n?'':`<div class="job"><div class="job-top"><div><span class="job-cust">🕒 Time Clock</span><div class="job-meta">${AIT_CLOCK.fmtH(p.clock.regMin)} regular${p.clock.otMin?' + '+AIT_CLOCK.fmtH(p.clock.otMin)+' overtime':''} · ${AIT_CLOCK.fmtH(p.clock.min)} hrs</div></div>
+            <div style="text-align:right">${CSET.pay?`<div class="job-pay">${$2(p.clock.pay)}</div>`:''}<span class="tag ${p.clock.nPending?'wait':'ok'}" style="margin-top:2px">${p.clock.nPending?'Pending':'✓ Approved'}</span>${p.clock.nStale?'<span class="tag rc">Missing clock-out</span>':''}</div></div>
+        <div class="lines">${p.clockDays.map(d=>`<div class="line"><span>${AIT_CLOCK.dateOf(d.key).toLocaleDateString('en-US',{weekday:'short',month:'numeric',day:'numeric'})} — ${d.punches.map(x=>AIT_CLOCK.t12(x.p.in)+'–'+(x.p.out?AIT_CLOCK.t12(x.p.out):(x.stale?'MISSING':'on clock'))+((x.p.edited||x.p.manual)?' (edited)':'')).join(', ')} · ${AIT_CLOCK.fmtH(d.min)} hrs${d.otMin?' ('+AIT_CLOCK.fmtH(d.otMin)+' OT)':''}${d.punches[0]&&CSET.pay?' @ '+$2(d.punches[0].rate):''}</span><span>${CSET.pay?$2(d.pay):''}</span></div>`).join('')}</div></div>`;
     document.getElementById('sRecall').textContent=$2(T.recall);
     document.getElementById('sRecallMeta').textContent=`${T.nRec} recall${T.nRec===1?'':'s'}`;
     const el=document.getElementById('list');
     if(!rows.length){el.innerHTML='<div class="empty-note">No installers on the roster yet.</div>';return;}
     el.innerHTML=rows.map(p=>{
         const d=DIV[p.group],tier=(typeof TIER_LABEL!=='undefined'&&TIER_LABEL[p.tier])||'';
-        const sub=[d&&d[0],tier,`${p.nInst} job${p.nInst===1?'':'s'}`,p.nRec&&`${p.nRec} recall${p.nRec===1?'':'s'}`].filter(Boolean).join(' · ');
-        const state=!p.jobs.length?'':(p.pending>0?`<span class="tag wait">${$2(p.pending)} pending</span>`:'<span class="tag ok">✓ Approved</span>');
+        const sub=[d&&d[0],tier,`${p.nInst} job${p.nInst===1?'':'s'}`,p.nRec&&`${p.nRec} recall${p.nRec===1?'':'s'}`,p.clock.n&&`${AIT_CLOCK.fmtH(p.clock.min)} clock hrs`].filter(Boolean).join(' · ');
+        const state=!has(p)?'':(p.pending>0?`<span class="tag wait">${$2(p.pending)} pending</span>`:'<span class="tag ok">✓ Approved</span>');
         return `<div class="pr ${p.total>0?(p.pending>0?'pend':'has'):'zero'}${openSet[p.id]?' open':''}" data-p="${esc(p.id)}">
             <button type="button" class="pr-head" onclick="toggle('${esc(p.id)}')">
                 <div class="pr-who"><div class="pr-name">${esc(p.name)}</div><div class="pr-sub">${sub}</div>
-                    ${p.jobs.length?`<div class="pr-split">Piece <b>${$2(p.piece)}</b> · Hourly <b>${$2(p.hourly)}</b>${p.recall?` · Recalls <b>${$2(p.recall)}</b>`:''}</div>`:''}</div>
+                    ${has(p)?`<div class="pr-split">Piece <b>${$2(p.piece)}</b> · Hourly <b>${$2(p.hourly)}</b>${CSET.enabled?` · Clock <b>${CSET.pay?$2(p.clock.pay):AIT_CLOCK.fmtH(p.clock.min)+' hrs'}</b>`:''}${p.recall?` · Recalls <b>${$2(p.recall)}</b>`:''}</div>`:''}</div>
                 <div class="pr-right"><div class="pr-total">${$2(p.total)}</div>${state}</div>
                 <span class="chev">▾</span>
             </button>
-            <div class="pr-body">${p.jobs.length?p.jobs.map(jobHTML).join(''):'<div class="empty-note">Nothing logged this week.</div>'}
-                ${p.jobs.length?`<div class="pr-foot"><div><div class="l">Piece Rate</div><div class="v">${$2(p.piece)}</div></div><div><div class="l">Hourly · ${p.instHours} hrs</div><div class="v">${$2(p.hourly)}</div></div><div><div class="l">Recall Pay</div><div class="v">${$2(p.recall)}</div></div><div class="t"><div class="l">Week Total</div><div class="v">${$2(p.total)}</div></div></div>`:''}
+            <div class="pr-body">${has(p)?clockHTML(p)+p.jobs.map(jobHTML).join(''):'<div class="empty-note">Nothing logged this week.</div>'}
+                ${has(p)?`<div class="pr-foot"><div><div class="l">Piece Rate</div><div class="v">${$2(p.piece)}</div></div><div><div class="l">${CSET.enabled?'Hourly + Clock · '+AIT_CLOCK.fmtH(p.clock.min+p.instHours*60)+' hrs':'Hourly · '+p.instHours+' hrs'}</div><div class="v">${$2(p.hourly+p.clock.pay)}</div></div><div><div class="l">Recall Pay</div><div class="v">${$2(p.recall)}</div></div><div class="t"><div class="l">Week Total</div><div class="v">${$2(p.total)}</div></div></div>`:''}
             </div>
         </div>`;
     }).join('');
@@ -305,23 +320,24 @@ function toggle(id){openSet[id]=!openSet[id];const el=document.querySelector('.p
 function csv(){
     const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
     const out=[['Installer','Division','Date','Type','Customer','Job #','Description','Piece Items','Piece Pay','Hours','Hourly Rate','Hourly Pay','Total Pay','Approved']];
-    rows.filter(p=>p.jobs.length).forEach(p=>{
+    rows.filter(p=>p.jobs.length||p.clock.n).forEach(p=>{
+        p.clockDays.forEach(d=>out.push([p.name,'',d.key,'Time Clock','','',d.punches.map(x=>AIT_CLOCK.t12(x.p.in)+'-'+(x.p.out?AIT_CLOCK.t12(x.p.out):'MISSING')).join('; ')+(d.otMin?' ('+AIT_CLOCK.fmtH(d.otMin)+' OT hrs)':''),'','',AIT_CLOCK.fmtH(d.min),d.punches[0]?d.punches[0].rate.toFixed(2):'',d.pay.toFixed(2),d.pay.toFixed(2),d.approved?'Yes':'No']));
         p.jobs.forEach(j=>out.push([p.name,(DIV[j.trade]||[j.trade])[0],dk(j.d),j.kind==='recall'?'Recall':'Install',j.r.customerName||'',(j.kind==='recall'?j.r.originalJobNumber:j.r.jobNumber)||'',j.desc,j.lines.map(l=>l.name+(l.qty!==1?' x'+l.qty:'')).join('; '),j.piece.toFixed(2),j.hrs,j.rate.toFixed(2),j.hourly.toFixed(2),j.pay.toFixed(2),j.r.approved?'Yes':'No']));
-        out.push([p.name+' — TOTAL','','','','','','','',(p.piece+p.jobs.filter(j=>j.kind==='recall').reduce((a,j)=>a+j.piece,0)).toFixed(2),p.hours,'',(p.hourly+p.jobs.filter(j=>j.kind==='recall').reduce((a,j)=>a+j.hourly,0)).toFixed(2),p.total.toFixed(2),p.pending>0?'No':'Yes']);
+        out.push([p.name+' — TOTAL','','','','','','','',(p.piece+p.jobs.filter(j=>j.kind==='recall').reduce((a,j)=>a+j.piece,0)).toFixed(2),Math.round((p.hours+p.clock.min/60)*100)/100,'',(p.hourly+p.clock.pay+p.jobs.filter(j=>j.kind==='recall').reduce((a,j)=>a+j.hourly,0)).toFixed(2),p.total.toFixed(2),p.pending>0?'No':'Yes']);
     });
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob(['﻿'+out.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
-    a.download='install-payroll-'+dk(getWeek(currentDate)[0])+'.csv';document.body.appendChild(a);a.click();a.remove();
+    a.download='install-payroll-'+AIT_LOC.key+'-'+dk(getWeek(currentDate)[0])+'.csv';document.body.appendChild(a);a.click();a.remove();
 }
 
 document.getElementById('prevWeek').onclick=()=>{currentDate=new Date(currentDate.getTime()-7*864e5);load();};
 document.getElementById('nextWeek').onclick=()=>{currentDate=new Date(currentDate.getTime()+7*864e5);load();};
 document.getElementById('thisWeek').onclick=()=>{currentDate=new Date();load();};
-document.getElementById('openAll').onclick=()=>{const any=rows.some(p=>p.jobs.length&&!openSet[p.id]);rows.forEach(p=>{openSet[p.id]=any&&p.jobs.length>0;});render();};
+document.getElementById('openAll').onclick=()=>{const any=rows.some(p=>(p.jobs.length||p.clock.n)&&!openSet[p.id]);rows.forEach(p=>{openSet[p.id]=any&&(p.jobs.length||p.clock.n)>0;});render();};
 document.getElementById('printBtn').onclick=()=>window.print();
 document.getElementById('csvBtn').onclick=csv;
 
-if(sessionStorage.getItem('aitPayrollOk')==='1')unlock();else setTimeout(()=>document.getElementById('pinInput').focus(),80);
+if(sessionStorage.getItem('aitPayrollOk_'+AIT_LOC.key)==='1')unlock();else setTimeout(()=>document.getElementById('pinInput').focus(),80);
 </script>
 <script src="nav.js"></script>
 </body>

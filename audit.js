@@ -24,7 +24,7 @@ window.AIT_AUDIT=(function(){
         try{
             var w=who(),rec={ts:Date.now(),by:w.by,role:w.role,action:action,detail:detail||''};
             Object.keys(c||{}).forEach(function(k){if(c[k]!=null&&c[k]!=='')rec[k]=c[k];});
-            firebase.database().ref('installAudit').push(rec);
+            db.ref('installAudit').push(rec);
         }catch(e){}
     }
     return {log:log,who:who,ctx:ctx,money:money};

@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Time Clock — Action Install Tracker</title>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="config.js"></script>
+    <script src="rates.js"></script>
+    <script src="clock.js"></script>
+    <script src="audit.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing:border-box;margin:0;padding:0; }
+        :root{--red:#dc2626;--red2:#991b1b;--red3:#450a0a;--bg:#080808;--s1:#111111;--s2:#181818;--s3:#202020;--wire:rgba(255,255,255,0.06);--wire2:rgba(255,255,255,0.10);--muted:#aaa;--faint:#666;--text:#efefef;--green:#10b981;--amber:#f59e0b;--blue:#3b82f6;--purple:#a855f7;}
+        html.light{--bg:#f4f4f4;--s1:#ffffff;--s2:#ebebeb;--s3:#e0e0e0;--wire:rgba(0,0,0,0.08);--wire2:rgba(0,0,0,0.14);--muted:#555555;--faint:#999999;--text:#111111;--red3:#fde8e8;}
+        html.light body::after{display:none;}
+        html.light input,html.light select,html.light textarea{background:var(--s3);border-color:var(--wire2);color:var(--text);}
+        html.light input::placeholder,html.light textarea::placeholder{color:var(--faint);}
+        body{background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;min-height:100vh;}
+        body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.08) 2px,rgba(0,0,0,0.08) 4px);pointer-events:none;z-index:999;}
+        .page{max-width:1400px;margin:0 auto;padding:24px 20px 80px;}
+        .page-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:28px;padding-bottom:20px;border-bottom:1px solid var(--wire);}
+        .page-title{font-family:'Bebas Neue',sans-serif;font-size:clamp(40px,6vw,72px);line-height:0.9;letter-spacing:2px;}
+        .page-title em{font-style:normal;color:var(--red);}
+        .page-sub{font-family:'Oswald',sans-serif;font-size:12px;font-weight:500;letter-spacing:0.2em;text-transform:uppercase;color:var(--muted);margin-top:6px;}
+        .back-btn{font-family:'Oswald',sans-serif;font-size:12px;font-weight:600;letter-spacing:0.15em;text-transform:uppercase;color:var(--muted);border:1px solid var(--wire2);padding:10px 18px;text-decoration:none;transition:all 0.15s;white-space:nowrap;margin-top:8px;display:inline-block;}
+        .back-btn:hover{color:var(--text);border-color:var(--muted);}
+        .card{background:var(--s1);border:1px solid var(--wire);padding:24px 28px;margin-bottom:20px;}
+        .card-title{font-family:'Oswald',sans-serif;font-size:16px;font-weight:600;letter-spacing:0.15em;text-transform:uppercase;color:var(--text);margin-bottom:16px;}
+        .cal-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;}
+        .cal-nav-btn{font-family:'Oswald',sans-serif;font-size:18px;font-weight:700;color:var(--muted);background:var(--s2);border:1px solid var(--wire);padding:10px 20px;cursor:pointer;transition:all 0.15s;}
+        .cal-nav-btn:hover{color:var(--text);border-color:var(--red);}
+        .cal-range{font-family:'Oswald',sans-serif;font-size:18px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--text);}
+        .cal-days-header{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px;}
+        .cal-day-label{font-family:'Oswald',sans-serif;font-size:13px;font-weight:600;letter-spacing:0.15em;text-transform:uppercase;color:var(--muted);text-align:center;padding:6px 0;}
+        .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;}
+        .cal-day{background:var(--s2);border:1px solid var(--wire);border-top:2px solid transparent;padding:14px 8px;cursor:pointer;transition:all 0.15s;text-align:left;width:100%;}
+        .cal-day:hover{border-top-color:var(--red);background:var(--s3);}
+        .cal-day.has-calls{border-top-color:var(--red);background:rgba(68,10,10,0.4);}
+        .cal-day.selected{border-color:rgba(220,38,38,0.5);border-top-color:var(--red);background:var(--red3);box-shadow:0 0 0 1px var(--red);}
+        .cal-day-num{font-family:'Bebas Neue',sans-serif;font-size:26px;color:var(--text);line-height:1;}
+        .cal-day-stat{font-family:'Oswald',sans-serif;font-size:12px;font-weight:500;letter-spacing:0.04em;color:var(--red);margin-top:4px;}
+        .cal-day-empty{font-size:13px;color:var(--muted);margin-top:4px;}
+        .calls-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px;}
+        .btn{font-family:'Oswald',sans-serif;font-size:12px;font-weight:600;letter-spacing:0.15em;text-transform:uppercase;padding:10px 20px;border:none;cursor:pointer;transition:all 0.15s;}
+        .btn-red{background:var(--red);color:#fff;}
+        .btn-red:hover{background:var(--red2);}
+        .btn-red:active{transform:scale(0.97);}
+        .divider{border:none;border-top:1px solid var(--wire);margin:16px 0;}
+        .section-label{font-family:'Oswald',sans-serif;font-size:13px;font-weight:600;letter-spacing:0.2em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;}
+        @media (max-width:640px){
+            .page{padding:18px 12px 90px;}
+            .btn,.btn-red{min-height:56px;font-size:14px;padding:16px 22px;}
+            .cal-grid{gap:3px;}
+            .cal-day{padding:12px 4px;min-height:78px;}
+            .cal-day-num{font-size:30px;}
+            .cal-day-label{font-size:12px;}
+            .cal-nav-btn{padding:14px 22px;font-size:20px;}
+        }
+        .day-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px;}
+        .day-total{font-family:'Bebas Neue',sans-serif;font-size:30px;letter-spacing:1px;color:var(--green);font-variant-numeric:tabular-nums;}
+        .hint{font-size:12px;color:var(--faint);margin:0 0 16px;letter-spacing:.04em;line-height:1.5;}
+        .none{color:var(--muted);text-align:center;padding:26px 10px;font-family:'Oswald',sans-serif;letter-spacing:.1em;text-transform:uppercase;font-size:13px;}
+        .add-btn{width:100%;background:transparent;border:2px dashed rgba(220,38,38,0.3);color:var(--red);font-family:'Oswald',sans-serif;font-size:13px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase;padding:16px;cursor:pointer;margin-top:6px;border-radius:12px;}
+        .add-btn:hover{background:var(--red3);border-color:var(--red);}
+        .cal-day.today .cal-day-num{color:var(--red);}
+        .cal-day.flag{border-top-color:var(--amber);}
+        #offNote{display:none;}
+    </style>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#080808">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Installs">
+    <link rel="apple-touch-icon" href="icon-180.png">
+    <link rel="icon" type="image/png" href="icon-192.png">
+    <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<div style="position:fixed;top:12px;right:16px;z-index:9999;display:flex;gap:8px;">
+  <button onclick="toggleLang()" style="background:var(--s2);border:1px solid var(--wire2);color:var(--muted);font-family:'Oswald',sans-serif;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:7px 12px;cursor:pointer;display:flex;align-items:center;gap:6px;">🌐 <span id="langLabel">EN</span></button>
+  <button onclick="toggleTheme()" style="background:var(--s2);border:1px solid var(--wire2);color:var(--muted);font-family:'Oswald',sans-serif;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:7px 12px;cursor:pointer;display:flex;align-items:center;gap:6px;"><span id="themeIcon">☀️</span><span id="themeLabel">LIGHT</span></button>
+</div>
+<script>
+(function(){var t=localStorage.getItem('aitTheme')||'dark';applyTheme(t);})();
+function applyTheme(t){localStorage.setItem('aitTheme',t);var i=document.getElementById('themeIcon'),l=document.getElementById('themeLabel');if(t==='light'){document.documentElement.classList.add('light');if(i)i.textContent='🌙';if(l)l.textContent='DARK';}else{document.documentElement.classList.remove('light');if(i)i.textContent='☀️';if(l)l.textContent='LIGHT';}}
+function toggleTheme(){var c=localStorage.getItem('aitTheme')||'dark';applyTheme(c==='dark'?'light':'dark');}
+</script>
+
+<script>
+const I18N={
+ h1a:{en:'Time ',es:'Reloj '},h1b:{en:'Clock',es:'Checador'},
+ back:{en:'← Dashboard',es:'← Tablero'},
+ for:{en:'Clocking for:',es:'Marcando para:'},
+ d_mon:{en:'Mon',es:'Lun'},d_tue:{en:'Tue',es:'Mar'},d_wed:{en:'Wed',es:'Mié'},d_thu:{en:'Thu',es:'Jue'},d_fri:{en:'Fri',es:'Vie'},d_sat:{en:'Sat',es:'Sáb'},d_sun:{en:'Sun',es:'Dom'},
+ on:{en:'On the clock',es:'En turno'},off:{en:'Off the clock',es:'Fuera de turno'},since:{en:'since',es:'desde'},
+ in:{en:'Clock In',es:'Marcar Entrada'},out:{en:'Clock Out',es:'Marcar Salida'},
+ today:{en:'Today',es:'Hoy'},week:{en:'This week',es:'Esta semana'},hrs:{en:'hrs',es:'hrs'},
+ rate:{en:'Your rate',es:'Tu tarifa'},rate_lock:{en:'set by your manager',es:'fijada por tu gerente'},
+ w_hours:{en:'Week Hours',es:'Horas de la Semana'},w_reg:{en:'Regular',es:'Regulares'},w_ot:{en:'Overtime',es:'Extra'},w_pay:{en:'Clock Pay',es:'Pago por Reloj'},
+ times:{en:'Times',es:'Horas'},
+ hint:{en:'Tap a time to fix it — it saves when you leave the box. Forgot to punch? Use “Add time”. Every change is recorded with your name.',es:'Toca una hora para corregirla — se guarda al salir del cuadro. ¿Olvidaste marcar? Usa “Agregar horas”. Cada cambio queda registrado con tu nombre.'},
+ none:{en:'No time on this day',es:'Sin horas este día'},
+ l_in:{en:'Clock In',es:'Entrada'},l_out:{en:'Clock Out',es:'Salida'},
+ add:{en:'+ Add time',es:'+ Agregar horas'},save:{en:'Save',es:'Guardar'},cancel:{en:'Cancel',es:'Cancelar'},
+ del:{en:'Delete',es:'Eliminar'},del_q:{en:'Delete this time entry?',es:'¿Eliminar este registro de horas?'},
+ t_live:{en:'On the clock now',es:'En turno ahora'},t_stale:{en:'Missing clock-out — enter the time you left',es:'Falta la salida — escribe la hora en que saliste'},
+ t_edited:{en:'Edited',es:'Editado'},t_manual:{en:'Added by hand',es:'Agregado a mano'},t_appr:{en:'✓ Approved — locked',es:'✓ Aprobado — bloqueado'},t_next:{en:'ends next day',es:'termina al día siguiente'},
+ missing:{en:'Missing clock-out',es:'Falta marcar salida'},missing_txt:{en:'You never clocked out on',es:'No marcaste salida el'},fix:{en:'Fix it',es:'Corregir'},
+ e_time:{en:'Enter a time',es:'Escribe una hora'},e_order:{en:'Clock-in has to be before clock-out',es:'La entrada debe ser antes de la salida'},
+ e_future:{en:"That time hasn't happened yet",es:'Esa hora aún no ha pasado'},e_long:{en:'A shift can’t be longer than 24 hours',es:'Un turno no puede durar más de 24 horas'},
+ e_overlap:{en:'That overlaps another time entry',es:'Eso se cruza con otro registro'},e_lock:{en:'Approved — ask a manager to change it',es:'Aprobado — pide a un gerente que lo cambie'},
+ e_net:{en:'Could not save — check your signal',es:'No se pudo guardar — revisa tu señal'},
+ saved:{en:'Saved ✓',es:'Guardado ✓'},m_in:{en:'Clocked in ✓',es:'Entrada marcada ✓'},m_out:{en:'Clocked out ✓',es:'Salida marcada ✓'},
+ off_title:{en:'The time clock is not turned on',es:'El reloj checador no está activado'},
+ off_txt:{en:'A manager can turn it on in the Manager portal → Time Clock.',es:'Un gerente puede activarlo en el portal de Gerente → Reloj.'},
+ g_underground:{en:'Underground',es:'Subterráneo'},g_plumbing:{en:'Plumbing Install',es:'Instalación de Plomería'},g_hvac:{en:'HVAC Install',es:'Instalación de HVAC'},g_electrical:{en:'Electrical Install',es:'Instalación Eléctrica'}
+};
+let LANG=localStorage.getItem('aitLang')||'en';
+function t(k){const e=I18N[k];return e?(e[LANG]||e.en):k;}
+function toggleLang(){LANG=LANG==='en'?'es':'en';localStorage.setItem('aitLang',LANG);location.reload();}
+function applyStaticLang(){document.querySelectorAll('[data-i18n]').forEach(el=>{el.textContent=t(el.getAttribute('data-i18n'));});const ll=document.getElementById('langLabel');if(ll)ll.textContent=LANG==='en'?'EN':'ES';}
+document.addEventListener('DOMContentLoaded',applyStaticLang);
+</script>
+
+<div class="page">
+    <div class="page-header">
+        <div>
+            <div class="page-title"><span data-i18n="h1a">Time </span><em data-i18n="h1b">Clock</em></div>
+            <div id="personName" class="page-sub"></div>
+        </div>
+        <a href="install_index.html" class="back-btn" data-i18n="back">← Dashboard</a>
+    </div>
+
+    <div class="card" id="offNote"><div class="card-title" data-i18n="off_title">The time clock is not turned on</div><div class="hint" style="margin:0" data-i18n="off_txt"></div></div>
+
+    <div id="clockUI">
+        <div id="statusCard"></div>
+
+        <div class="card">
+            <div class="cal-nav">
+                <button class="cal-nav-btn" id="prevWeek">←</button>
+                <div id="weekRange" class="cal-range"></div>
+                <button class="cal-nav-btn" id="nextWeek">→</button>
+            </div>
+            <div class="cal-days-header">
+                <div class="cal-day-label" data-i18n="d_mon">Mon</div><div class="cal-day-label" data-i18n="d_tue">Tue</div><div class="cal-day-label" data-i18n="d_wed">Wed</div><div class="cal-day-label" data-i18n="d_thu">Thu</div><div class="cal-day-label" data-i18n="d_fri">Fri</div><div class="cal-day-label" data-i18n="d_sat">Sat</div><div class="cal-day-label" data-i18n="d_sun">Sun</div>
+            </div>
+            <div class="cal-grid" id="calendarDays"></div>
+            <div class="day-pay" id="weekStrip" style="margin:12px 0 0"></div>
+        </div>
+
+        <div class="card">
+            <div class="day-head"><div class="card-title" id="dayTitle" style="margin:0"></div><div class="day-total" id="dayTotal"></div></div>
+            <div class="hint" data-i18n="hint"></div>
+            <div id="dayList"></div>
+            <div id="addBox"></div>
+        </div>
+    </div>
+</div>
+<div class="tc-msg" id="tcMsg"></div>
+
+<script>
+// Firebase + the Utah / Arizona data areas are set up once, in config.js
+// Hours, overtime and clock pay are worked out in clock.js (the same math the dashboard, turn-in, payroll and manager use)
+const C=AIT_CLOCK;
+const SESSION_KEY='ait_session',TIMEOUT_MS=30*60*1000;
+let sess=null;try{sess=JSON.parse(localStorage.getItem(SESSION_KEY));}catch(e){}
+const selected=localStorage.getItem('installSelectedPerson');
+if(!sess||!selected||(Date.now()-(sess.lastActivity||0))>=TIMEOUT_MS){location.href='install_index.html';}
+
+const todayKey=()=>C.dk(new Date());
+const qDay=new URLSearchParams(location.search).get('day');
+let me=null,clockData={},TIER_RATES={},CLOCKSET=C.settings(AIT_CLOCKSET);
+let selectedDay=/^\d{4}-\d{2}-\d{2}$/.test(qDay||'')?qDay:todayKey(),viewDate=C.dateOf(selectedDay);
+let busy=false,addOpen=false,held=false,clockRef=null,subStart=null;
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const loc=()=>LANG==='es'?'es-US':'en-US';
+const dayLabel=(key,opt)=>C.dateOf(key).toLocaleDateString(loc(),opt||{weekday:'short',month:'numeric',day:'numeric'});
+let _mt;function msg(text,err){const el=document.getElementById('tcMsg');el.textContent=text;el.className='tc-msg show'+(err?' err':'');clearTimeout(_mt);_mt=setTimeout(()=>el.className='tc-msg',err?3200:1600);}
+
+const myRate=()=>C.rateFor(me,TIER_RATES);
+const myDays=()=>(C.calcAll(clockData,CLOCKSET,Date.now(),myRate)[selected])||{};
+// keeps the sign-in alive while they use the page (same 30-minute rule as the rest of the app)
+['click','touchstart','keydown'].forEach(e=>document.addEventListener(e,()=>{try{const s=JSON.parse(localStorage.getItem(SESSION_KEY));if(s){s.lastActivity=Date.now();localStorage.setItem(SESSION_KEY,JSON.stringify(s));}}catch(x){}},{passive:true}));
+
+document.addEventListener('ait-clockset',()=>{CLOCKSET=C.settings(AIT_CLOCKSET);renderAll();});
+db.ref('installRates/hourlyTiers').on('value',s=>{TIER_RATES=s.val()||{};renderAll();});
+db.ref('installPeople/'+selected).on('value',snap=>{
+    const p=snap.val();
+    if(!p){location.href='install_index.html';return;}
+    me={id:selected,name:p.name,group:p.group||'plumbing',tier:p.tier||'lead1',hourlyRate:p.hourlyRate};
+    document.getElementById('personName').textContent=t('for')+' '+p.name+' · '+AIT_LOC.name+' · '+(t('g_'+me.group)||me.group);
+    renderAll();
+});
+// live punches from the Monday of the week on screen (never later than two weeks back, so the status card always sees an open punch)
+function subscribe(){
+    const floor=C.addDays(todayKey(),-14),mon=C.mondayKey(C.dk(viewDate)),start=mon<floor?mon:floor;
+    if(start===subStart)return;subStart=start;
+    if(clockRef)clockRef.off();
+    clockRef=db.ref('timeClock').orderByKey().startAt(start);
+    clockRef.on('value',s=>{clockData=s.val()||{};renderAll();});
+}
+subscribe();
+setInterval(renderStatus,15000);
+
+function renderAll(){
+    const on=CLOCKSET.enabled;
+    document.getElementById('offNote').style.display=on?'none':'block';
+    document.getElementById('clockUI').style.display=on?'':'none';
+    if(!on||!me)return;
+    renderStatus();renderWeek();renderDay();
+}
+
+// ── status card: big clock in / clock out ──
+function renderStatus(){
+    const el=document.getElementById('statusCard');if(!el||!me||!CLOCKSET.enabled)return;
+    const now=Date.now(),days=myDays(),wk=C.weekKeys(new Date());
+    const open=C.openPunch(clockData,selected,now),live=open&&!open.stale;
+    const W=C.sum(days,wk[0],wk[6]),tMin=(days[todayKey()]||{}).min||0;
+    const stale=C.openPunches(clockData,selected,now).filter(o=>o.stale);
+    const warn=stale.length?`<div class="tc-warn"><b>⚠ ${t('missing')}</b> — ${t('missing_txt')} ${stale.map(o=>dayLabel(o.key)).join(', ')}. <a href="#" onclick="goDay('${stale[0].key}');return false">${t('fix')} →</a></div>`:'';
+    el.innerHTML=`<div class="tc-card${live?' on':''}">
+        <div><div class="tc-state"><span class="tc-dot"></span>${live?t('on')+' · '+t('since')+' '+C.t12(open.p.in):t('off')}</div>
+            <div class="tc-big">${live?C.fmtHM(C.mins(open.p,now).min):new Date(now).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div>
+            <div class="tc-sub">${t('today')} <b>${C.fmtH(tMin)} ${t('hrs')}</b> · ${t('week')} <b>${C.fmtH(W.min)} ${t('hrs')}</b>${CLOCKSET.pay?` · ${t('rate')} <b>${C.money(myRate())}/hr</b> 🔒`:''}</div></div>
+        <button class="tc-btn${live?' out':''}"${busy?' disabled':''} onclick="clockTap()">${live?t('out'):t('in')}</button>${warn}</div>`;
+}
+function clockTap(){
+    if(busy||!me)return;
+    const open=C.openPunch(clockData,selected),live=open&&!open.stale;
+    busy=true;renderStatus();
+    (live?C.clockOut(db,open):C.clockIn(db,me,myRate(),clockData))
+        .then(()=>{msg(live?t('m_out'):t('m_in'));if(selectedDay!==todayKey()&&!live)goDay(todayKey());},e=>{if(!e||e.message!=='open')msg(t('e_net'),true);})
+        .then(()=>{busy=false;renderStatus();});
+}
+
+// ── week: hours per day ──
+function renderWeek(){
+    const keys=C.weekKeys(viewDate),days=myDays(),d0=C.dateOf(keys[0]),d6=C.dateOf(keys[6]);
+    document.getElementById('weekRange').textContent=`${d0.toLocaleDateString('en-US',{month:'short',day:'numeric'})} — ${d6.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}`.toUpperCase();
+    document.getElementById('calendarDays').innerHTML=keys.map(k=>{
+        const d=days[k],has=d&&d.punches.length,flag=d&&d.stale;
+        return `<button class="cal-day${has?' has-calls':''}${k===selectedDay?' selected':''}${k===todayKey()?' today':''}${flag?' flag':''}" onclick="goDay('${k}')">
+            <div class="cal-day-num">${C.dateOf(k).getDate()}</div>
+            ${has?`<div class="cal-day-stat">${C.fmtH(d.min)} ${t('hrs')}${d.open?' ●':''}${flag?' ⚠':''}</div>${CLOCKSET.pay&&d.pay?`<div class="cal-day-pay">$${Math.round(d.pay).toLocaleString()}</div>`:''}`:'<div class="cal-day-empty">—</div>'}</button>`;
+    }).join('');
+    const W=C.sum(days,keys[0],keys[6]);
+    document.getElementById('weekStrip').innerHTML=`<div><div class="dp-l">${t('w_reg')}</div><div class="dp-v">${C.fmtH(W.regMin)}</div></div>
+        <div><div class="dp-l">${t('w_ot')}</div><div class="dp-v"${W.otMin?' style="color:#f59e0b"':''}>${C.fmtH(W.otMin)}</div></div>
+        <div><div class="dp-l">${t('w_hours')}</div><div class="dp-v">${C.fmtH(W.min)}</div></div>
+        <div class="dp-tot"><div class="dp-l">${CLOCKSET.pay?t('w_pay'):t('w_hours')}</div><div class="dp-v">${CLOCKSET.pay?C.money(W.pay):C.fmtHM(W.min)}</div></div>`;
+}
+function goDay(k){selectedDay=k;viewDate=C.dateOf(k);addOpen=false;held=false;subscribe();renderAll();const el=document.getElementById('dayTitle');if(el&&k!==todayKey())el.scrollIntoView({behavior:'smooth',block:'start'});}
+document.getElementById('prevWeek').onclick=()=>{goWeek(-7);};
+document.getElementById('nextWeek').onclick=()=>{goWeek(7);};
+function goWeek(n){const k=C.addDays(C.dk(viewDate),n);viewDate=C.dateOf(k);selectedDay=C.weekKeys(viewDate).includes(todayKey())?todayKey():C.weekKeys(viewDate)[0];addOpen=false;held=false;subscribe();renderAll();}
+
+// ── one day: every punch, each time editable ──
+function typing(){const a=document.activeElement;return !!(a&&a.tagName==='INPUT'&&(document.getElementById('dayList').contains(a)||document.getElementById('addBox').contains(a)));}
+document.addEventListener('focusout',()=>{if(held)setTimeout(()=>{if(held&&!typing())renderDay();},160);});
+function renderDay(){
+    if(typing()){held=true;return;}held=false;
+    const d=myDays()[selectedDay],list=d?d.punches:[];
+    document.getElementById('dayTitle').textContent=dayLabel(selectedDay,{weekday:'long',month:'short',day:'numeric'})+' — '+t('times');
+    document.getElementById('dayTotal').textContent=d?C.fmtHM(d.min):'';
+    document.getElementById('dayList').innerHTML=list.length?list.map(x=>{
+        const p=x.p,locked=!!p.approved,dis=locked?' disabled':'';
+        const nextDay=p.out&&C.dk(p.out)!==x.key;
+        const tags=[locked&&`<span class="tc-tag ok">${t('t_appr')}</span>`,x.live&&`<span class="tc-tag live">● ${t('t_live')}</span>`,x.stale&&`<span class="tc-tag warn">⚠ ${t('t_stale')}</span>`,
+            p.manual&&`<span class="tc-tag">${t('t_manual')}</span>`,p.edited&&`<span class="tc-tag">${t('t_edited')}</span>`,nextDay&&`<span class="tc-tag">${t('t_next')}</span>`,
+            x.otMin?`<span class="tc-tag warn">${C.fmtH(x.otMin)} ${t('w_ot')}</span>`:''].filter(Boolean).join('');
+        return `<div class="tc-row${x.live?' live':''}${x.stale?' stale':''}${locked?' locked':''}">
+            <div><label>${t('l_in')}</label><input type="time" value="${C.toInput(p.in)}"${dis} onblur="setIn('${x.id}',this.value)" onchange="if(COARSE)setIn('${x.id}',this.value)"></div>
+            <div><label>${t('l_out')}</label><input type="time" value="${C.toInput(p.out)}"${dis} onblur="setOut('${x.id}',this.value)" onchange="if(COARSE)setOut('${x.id}',this.value)"></div>
+            <div class="tc-dur">${x.stale?'—':C.fmtHM(x.min)}</div>
+            <div class="tc-foot"><div class="tc-tags">${tags}</div>${locked?'':`<button class="tc-del" onclick="delPunch('${x.id}')">${t('del')}</button>`}</div>
+        </div>`;}).join(''):`<p class="none">${t('none')}</p>`;
+    document.getElementById('addBox').innerHTML=selectedDay>todayKey()?'':(addOpen?
+        `<div class="tc-add"><div><label>${t('l_in')}</label><input type="time" id="addIn"></div><div><label>${t('l_out')}</label><input type="time" id="addOut"></div>
+            <button class="tc-save" onclick="addTime()">${t('save')}</button></div><button class="add-btn" style="border:none;color:var(--muted);padding:10px" onclick="addOpen=false;held=false;renderDay()">${t('cancel')}</button>`
+        :`<button class="add-btn" onclick="addOpen=true;renderDay();setTimeout(()=>{const e=document.getElementById('addIn');if(e)e.focus();},60)">${t('add')}</button>`);
+}
+// phones and tablets save as soon as the time wheel closes; with a keyboard it saves when you leave the box
+const COARSE=window.matchMedia&&window.matchMedia('(pointer:coarse)').matches;
+const punchOf=id=>(clockData[selectedDay]||{})[id];
+const stamp=()=>({edited:true,editedBy:me.name,editedAt:Date.now()});
+function log(id,detail){AIT_AUDIT.log('time',{col:'timeClock',dk:selectedDay,id:id,personId:me.id,personName:me.name},detail);}
+function fail(k){msg(t(k),true);held=false;setTimeout(renderDay,0);}
+function setIn(id,val){
+    const p=punchOf(id);if(!p)return;if(p.approved)return fail('e_lock');
+    if(val===C.toInput(p.in))return;
+    const n=C.fromInput(selectedDay,val),now=Date.now();
+    if(n==null)return fail('e_time');
+    if(n>now)return fail('e_future');
+    if(p.out&&n>=p.out)return fail('e_order');
+    if(C.overlaps(clockData,selected,n,p.out||null,id,now))return fail('e_overlap');
+    const u=Object.assign({in:n},stamp());if(p.origIn==null)u.origIn=p.in;
+    db.ref('timeClock/'+selectedDay+'/'+id).update(u).then(()=>msg(t('saved')),()=>msg(t('e_net'),true));
+    log(id,'Clock-in '+C.t12(p.in)+' → '+C.t12(n));
+}
+function setOut(id,val){
+    const p=punchOf(id);if(!p)return;if(p.approved)return fail('e_lock');
+    if(val===C.toInput(p.out))return;
+    if(!val){if(!p.out)return;return fail('e_time');}
+    const n=C.outFromInput(selectedDay,val,p.in),now=Date.now();
+    if(n==null)return fail('e_time');
+    if(n>now+60000)return fail('e_future');
+    if(n-p.in>24*3600*1000)return fail('e_long');
+    if(C.overlaps(clockData,selected,p.in,n,id,now))return fail('e_overlap');
+    const u=Object.assign({out:n},stamp());if(p.out&&p.origOut==null)u.origOut=p.out;
+    db.ref('timeClock/'+selectedDay+'/'+id).update(u).then(()=>msg(t('saved')),()=>msg(t('e_net'),true));
+    log(id,'Clock-out '+(p.out?C.t12(p.out):'(none)')+' → '+C.t12(n));
+}
+function delPunch(id){
+    const p=punchOf(id);if(!p)return;if(p.approved)return fail('e_lock');
+    if(!confirm(t('del_q')))return;
+    log(id,'Deleted time entry '+C.t12(p.in)+' – '+(p.out?C.t12(p.out):'(no clock-out)')+' ('+C.fmtH(C.mins(p).min)+' hrs)');
+    db.ref('timeClock/'+selectedDay+'/'+id).remove();
+}
+function addTime(){
+    const a=C.fromInput(selectedDay,document.getElementById('addIn').value),now=Date.now();
+    const b=a==null?null:C.outFromInput(selectedDay,document.getElementById('addOut').value,a);
+    if(a==null||b==null)return msg(t('e_time'),true);
+    if(a>now||b>now+60000)return msg(t('e_future'),true);
+    if(b-a>24*3600*1000)return msg(t('e_long'),true);
+    if(C.overlaps(clockData,selected,a,b,null,now))return msg(t('e_overlap'),true);
+    const ref=db.ref('timeClock/'+selectedDay).push({personId:me.id,name:me.name,in:a,out:b,rate:myRate(),manual:true,editedBy:me.name,ts:now});
+    addOpen=false;held=false;msg(t('saved'));
+    log(ref.key,'Added time by hand '+C.t12(a)+' – '+C.t12(b)+' ('+C.fmtH(Math.round((b-a)/60000))+' hrs)');
+    renderDay();
+}
+</script>
+
+<script src="nav.js"></script>
+</body>
+</html>
