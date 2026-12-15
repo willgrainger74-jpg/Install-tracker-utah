@@ -235,6 +235,17 @@ const I18N={
  bulk_default:{en:'Division for people with no division line',es:'División para los que no tienen línea de división'},
  bulk_add:{en:'Add',es:'Agregar'},
  bulk_people:{en:'installers',es:'instaladores'},
+ tb_title:{en:'Change Tier',es:'Cambiar nivel'},tb_title2:{en:'Back-date Tier',es:'Aplicar nivel a fechas pasadas'},
+ tb_how_far:{en:'How far back should this change the turn-ins?',es:'¿Desde cuándo debe cambiar los reportes?'},
+ tb_none:{en:'From now on only',es:'Solo de ahora en adelante'},tb_week:{en:'This week',es:'Esta semana'},tb_2wk:{en:'Last 2 weeks',es:'Últimas 2 semanas'},
+ tb_month:{en:'This month',es:'Este mes'},tb_date:{en:'Pick a date',es:'Elegir fecha'},tb_from:{en:'Starting from',es:'A partir del'},
+ tb_none_note:{en:'Turn-ins already logged stay as they are. Only new ones use the new tier.',es:'Los reportes ya registrados se quedan como están. Solo los nuevos usan el nivel nuevo.'},
+ tb_no_match:{en:'No turn-ins on or after that date would change.',es:'Ningún reporte desde esa fecha cambiaría.'},
+ tb_approved:{en:'Approved',es:'Aprobado'},tb_recall:{en:'Recall',es:'Recall'},tb_same:{en:'no change',es:'sin cambio'},
+ tb_appr_note:{en:'already approved — changing them changes pay that was approved.',es:'ya aprobados — cambiarlos cambia el pago que ya se aprobó.'},
+ tb_skip_appr:{en:'Uncheck approved',es:'Desmarcar aprobados'},tb_all:{en:'Check all',es:'Marcar todos'},
+ tb_total:{en:'Selected turn-ins',es:'Reportes seleccionados'},tb_apply:{en:'Change tier',es:'Cambiar nivel'},tb_apply2:{en:'Change turn-ins',es:'Cambiar reportes'},
+ tb_backdate:{en:'Back-date',es:'Fechas pasadas'},tb_custom:{en:'A rate that was typed in by hand is replaced with the rate sheet amount for the new tier. Uncheck a turn-in to leave it alone.',es:'Una tarifa escrita a mano se reemplaza con la de la hoja de tarifas del nivel nuevo. Desmarca un reporte para dejarlo igual.'},
  bulk_ok:{en:'Will add',es:'Se agregará'},bulk_dup:{en:'Already on roster — skipped',es:'Ya está en el personal — omitido'},bulk_dup2:{en:'Listed twice — skipped',es:'Repetido — omitido'},bulk_bad:{en:'Can’t read this line — needs a tier (Helper 1–3 or Lead 1–3)',es:'No se puede leer — falta el nivel (Helper 1–3 o Lead 1–3)'},
  bulk_tier_rate:{en:'tier rate',es:'tarifa de nivel'},
  st_pay:{en:'Pay — Year to Date',es:'Pago — Acumulado del Año'},
@@ -605,6 +616,19 @@ document.addEventListener('DOMContentLoaded',applyStaticLang);
     </div>
 </div>
 
+<!-- TIER CHANGE / BACK-DATE MODAL -->
+<div id="tierModal" class="modal">
+    <div class="modal-box" style="max-width:600px">
+        <div class="m-title" id="tierModalTitle">Change Tier</div>
+        <div style="font-family:'Oswald',sans-serif;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px" id="tierModalSub"></div>
+        <div id="tierModalBody"></div>
+        <div style="display:flex;gap:8px;margin-top:16px">
+            <button class="btn btn-red" style="flex:1" id="tierApplyBtn" onclick="applyTierChange()">Change tier</button>
+            <button class="btn btn-outline" onclick="closeTierModal()">Cancel</button>
+        </div>
+    </div>
+</div>
+
 <!-- MANAGER LOGIN MODAL -->
 <div id="mgrLoginModal" class="modal">
     <div class="modal-box">
@@ -839,7 +863,120 @@ function bulkAdd(){
     document.getElementById('bulkText').value='';document.getElementById('bulkBox').classList.add('hidden');toast(rows.length+' installers added ✓');
 }
 function setGroup(id,g){const o=(people[id]||{}).group;if(o!==g)AIT_AUDIT.log('roster',pctx(id),'Division '+(GNAME[o]||o||'—')+' → '+(GNAME[g]||g));db.ref('installPeople/'+id+'/group').set(g);toast('Division updated ✓');}
-function setTier(id,tr){const o=(people[id]||{}).tier||'lead1';if(o!==tr)AIT_AUDIT.log('roster',pctx(id),'Tier '+TIER_LABEL[o]+' → '+TIER_LABEL[tr]);db.ref('installPeople/'+id+'/tier').set(tr);toast('Tier updated ✓');}
+/* ── TIER CHANGE + BACK-DATING ──────────────────────────────────────────
+   Picking a new tier on the roster opens a box asking how far back it should
+   reach. Every turn-in (install or recall) that person logged on or after the
+   chosen date is re-priced at the new tier: each piece item gets that tier's
+   rate from the rate sheet, and an hourly line that was on the old tier's rate
+   moves to the new tier's rate (a personal $/hr set on the roster is left
+   alone). Nothing is saved until the manager confirms. */
+let tierChg=null;   // {id,from,to,mode,date,off:{key:true}}
+const TB_DK=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function setTier(id,tr){const o=(people[id]||{}).tier||'lead1';if(o===tr)return;openTierModal(id,tr);}
+function openTierModal(id,to){
+    const cur=(people[id]||{}).tier||'lead1';
+    tierChg={id,from:cur,to:to||cur,mode:to?'none':'week',date:TB_DK(new Date()),off:{}};
+    document.getElementById('tierModal').style.display='flex';renderTierModal();
+}
+function closeTierModal(){tierChg=null;document.getElementById('tierModal').style.display='none';renderRoster();}
+function tbSince(){
+    const c=tierChg,n=new Date();
+    if(c.mode==='none')return null;
+    if(c.mode==='week'){const d=new Date(n.getFullYear(),n.getMonth(),n.getDate());d.setDate(d.getDate()-((d.getDay()+6)%7));return TB_DK(d);}   // Monday
+    if(c.mode==='2wk'){const d=new Date(n.getFullYear(),n.getMonth(),n.getDate());d.setDate(d.getDate()-((d.getDay()+6)%7)-7);return TB_DK(d);}   // Monday of last week
+    if(c.mode==='month')return TB_DK(new Date(n.getFullYear(),n.getMonth(),1));
+    return c.date||TB_DK(n);
+}
+function tbItemRate(trade,i,tier){const sv=RATES.items&&RATES.items[trade]&&RATES.items[trade][i];if(sv&&sv[tier]!=null&&sv[tier]!=='')return parseFloat(sv[tier])||0;const d=RATE_SHEET[trade]&&RATE_SHEET[trade][i];return d&&d[tier]!=null?parseFloat(d[tier])||0:null;}
+// every turn-in of this person on/after `since`, with what it pays now and what it would pay at the new tier
+function tbPlan(){
+    const c=tierChg,since=tbSince(),out=[];if(!c||!since)return out;
+    const personal=(()=>{const p=people[c.id]||{};return p.hourlyRate!=null&&p.hourlyRate!=='';})();
+    [['installLogs',logs],['recalls',recalls]].forEach(([col,src])=>{
+        Object.keys(src||{}).forEach(dk=>{
+            if(dk<since)return;
+            Object.entries(src[dk]||{}).forEach(([eid,r])=>{
+                if(!r||(r.personId||r.loggedById)!==c.id)return;
+                const trade=col==='recalls'?(r.payTrade||r.division):r.trade;
+                const was=col==='recalls'?r.workerTier:r.tier;
+                const amounts={...(r.pieceAmounts||{})},writes={};
+                Object.keys(r.pieceItems||{}).forEach(i=>{
+                    if(!r.pieceItems[i])return;
+                    const nr=tbItemRate(trade,i,c.to);if(nr==null)return;
+                    if((parseFloat(amounts[i])||0)!==nr){amounts[i]=nr;writes['pieceAmounts/'+i]=nr;}
+                });
+                let hourlyRate=r.hourlyRate;
+                const hrsOn=(r.hoursOn||r.payType==='hours')&&(parseFloat(r.hours)||0)>0;
+                // hourly follows the tier only when this person has no personal rate and the line was sitting on a tier rate
+                if(hrsOn&&!personal){const curR=parseFloat(r.hourlyRate)||0;const onTier=TIERS.some(([k])=>tierRate(k)===curR);const nr=tierRate(c.to);if(onTier&&curR!==nr){hourlyRate=nr;writes['hourlyRate']=nr;}}
+                if(was!==c.to)writes[col==='recalls'?'workerTier':'tier']=c.to;
+                const oldPay=installPay(r),newPay=installPay({...r,pieceAmounts:amounts,hourlyRate});
+                if(!Object.keys(writes).length)return;
+                out.push({key:col+'|'+dk+'|'+eid,col,dk,id:eid,r,writes,oldPay,newPay,approved:!!r.approved,
+                    label:(r.customerName||'—')+((col==='recalls'?r.originalJobNumber:r.jobNumber)?' · #'+(col==='recalls'?r.originalJobNumber:r.jobNumber):'')});
+            });
+        });
+    });
+    return out.sort((a,b)=>a.dk<b.dk?1:a.dk>b.dk?-1:0);
+}
+function tbSet(k,v){if(!tierChg)return;tierChg[k]=v;if(k==='mode'||k==='date'||k==='to')tierChg.off={};renderTierModal();}
+function tbToggle(key,on){if(!tierChg)return;if(on)delete tierChg.off[key];else tierChg.off[key]=true;renderTierModal();}
+function tbBulk(what){if(!tierChg)return;if(what==='all')tierChg.off={};else tbPlan().forEach(x=>{if(x.approved)tierChg.off[x.key]=true;});renderTierModal();}
+function renderTierModal(){
+    const c=tierChg;if(!c)return;const p=people[c.id]||{};const changing=c.from!==c.to;
+    document.getElementById('tierModalTitle').textContent=t(changing?'tb_title':'tb_title2');
+    document.getElementById('tierModalSub').innerHTML=esc(p.name||'')+' · '+(changing?TIER_LABEL[c.from]+' → <span style="color:var(--green)">'+TIER_LABEL[c.to]+'</span>':'<span style="color:var(--green)">'+TIER_LABEL[c.to]+'</span>');
+    const modes=[['none','tb_none'],['week','tb_week'],['2wk','tb_2wk'],['month','tb_month'],['date','tb_date']].filter(m=>changing||m[0]!=='none');
+    const plan=tbPlan(),since=tbSince();
+    const picked=plan.filter(x=>!c.off[x.key]);
+    const nApproved=picked.filter(x=>x.approved).length;
+    const oldT=picked.reduce((a,x)=>a+x.oldPay,0),newT=picked.reduce((a,x)=>a+x.newPay,0);
+    const day=dk=>{const [y,m,d]=dk.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString(LANG==='es'?'es-US':'en-US',{weekday:'short',month:'short',day:'numeric'});};
+    const tierPick=changing?'':`<label>Tier</label><select onchange="tbSet('to',this.value)">${TIERS.map(([k,l])=>`<option value="${k}" ${k===c.to?'selected':''}>${l}</option>`).join('')}</select>`;
+    let list='';
+    if(c.mode==='none')list=`<p style="font-size:13px;color:var(--muted);line-height:1.6;margin:14px 0 0">${t('tb_none_note')}</p>`;
+    else if(!plan.length)list=`<div class="empty-note" style="margin-top:14px">${t('tb_no_match')}</div>`;
+    else list=`<div style="font-family:'Oswald',sans-serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:16px 0 8px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <span>${t('tb_from')} ${day(since)} · ${plan.length}</span>
+            <span><a href="#" onclick="tbBulk('all');return false" style="color:var(--muted)">${t('tb_all')}</a>${plan.some(x=>x.approved)?` · <a href="#" onclick="tbBulk('appr');return false" style="color:var(--muted)">${t('tb_skip_appr')}</a>`:''}</span></div>
+        <div style="max-height:44vh;overflow-y:auto;border:1px solid var(--wire);border-radius:10px">${plan.map(x=>{const on=!c.off[x.key];const diff=x.newPay-x.oldPay;return `
+            <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin:0;border-bottom:1px solid var(--wire);cursor:pointer;text-transform:none;letter-spacing:0;font-family:inherit;font-size:13px;color:var(--text);opacity:${on?1:.5}">
+                <input type="checkbox" ${on?'checked':''} onchange="tbToggle('${x.key}',this.checked)" style="width:18px;height:18px;flex:none" />
+                <span style="flex:1;min-width:0"><span style="display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.label)}</span>
+                    <span style="display:block;font-size:11px;color:var(--muted)">${day(x.dk)}${x.col==='recalls'?' · '+t('tb_recall'):''}${x.approved?' · <span style="color:#f59e0b">'+t('tb_approved')+'</span>':''}</span></span>
+                <span style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">${Math.abs(diff)<0.005?`<span style="color:var(--muted)">${$m(x.oldPay)} · ${t('tb_same')}</span>`:`<span style="color:var(--muted)">${$m(x.oldPay)}</span> → <strong style="color:${diff>0?'var(--green)':'#ef4444'}">${$m(x.newPay)}</strong>`}</span>
+            </label>`;}).join('')}</div>
+        <div style="display:flex;justify-content:space-between;gap:10px;margin-top:12px;font-family:'Oswald',sans-serif;font-size:13px;letter-spacing:.06em;text-transform:uppercase">
+            <span>${t('tb_total')} · ${picked.length}</span>
+            <span style="font-variant-numeric:tabular-nums">${$m(oldT)} → <strong style="color:${newT-oldT<-0.005?'#ef4444':'var(--green)'}">${$m(newT)}</strong> (${newT-oldT>=0?'+':'−'}${$m(Math.abs(newT-oldT))})</span></div>
+        ${nApproved?`<p style="font-size:12px;color:#f59e0b;line-height:1.5;margin:10px 0 0">${nApproved} ${t('tb_appr_note')}</p>`:''}
+        <p style="font-size:11px;color:var(--muted);line-height:1.5;margin:8px 0 0">${t('tb_custom')}</p>`;
+    document.getElementById('tierModalBody').innerHTML=`${tierPick}
+        <label>${t('tb_how_far')}</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${modes.map(([k,l])=>`<button type="button" class="btn ${c.mode===k?'btn-red':'btn-outline'}" style="padding:8px 12px;font-size:12px" onclick="tbSet('mode','${k}')">${t(l)}</button>`).join('')}</div>
+        ${c.mode==='date'?`<label>${t('tb_from')}</label><input type="date" value="${c.date}" max="${TB_DK(new Date())}" onchange="tbSet('date',this.value)" />`:''}
+        ${list}`;
+    const btn=document.getElementById('tierApplyBtn');
+    btn.textContent=changing?(picked.length?t('tb_apply')+' + '+picked.length:t('tb_apply')):t('tb_apply2')+(picked.length?' · '+picked.length:'');
+    btn.disabled=!changing&&!picked.length;btn.style.opacity=btn.disabled?.45:1;
+}
+function applyTierChange(){
+    const c=tierChg;if(!c)return;
+    const changing=c.from!==c.to,picked=tbPlan().filter(x=>!c.off[x.key]);
+    if(!changing&&!picked.length)return;
+    const up={};
+    if(changing)up['installPeople/'+c.id+'/tier']=c.to;
+    picked.forEach(x=>Object.entries(x.writes).forEach(([f,v])=>{up[x.col+'/'+x.dk+'/'+x.id+'/'+f]=v;}));
+    const since=tbSince(),oldT=picked.reduce((a,x)=>a+x.oldPay,0),newT=picked.reduce((a,x)=>a+x.newPay,0);
+    const btn=document.getElementById('tierApplyBtn');btn.disabled=true;
+    db.ref().update(up).then(()=>{
+        if(changing)AIT_AUDIT.log('roster',pctx(c.id),'Tier '+TIER_LABEL[c.from]+' → '+TIER_LABEL[c.to]+(picked.length?' — back-dated to '+since+' ('+picked.length+' turn-in'+(picked.length>1?'s':'')+', '+$m(oldT)+' → '+$m(newT)+')':''));
+        else AIT_AUDIT.log('roster',pctx(c.id),'Turn-ins back-dated to '+TIER_LABEL[c.to]+' from '+since+' ('+picked.length+', '+$m(oldT)+' → '+$m(newT)+')');
+        picked.forEach(x=>AIT_AUDIT.log('edit',ectx(x.col,x.dk,x.id),'Re-priced at '+TIER_LABEL[c.to]+(x.approved?' (was approved)':'')+' — pay '+$m(x.oldPay)+' → '+$m(x.newPay)));
+        toast(picked.length?(changing?'Tier updated':'Done')+' ✓ — '+picked.length+' turn-in'+(picked.length>1?'s':'')+' changed':'Tier updated ✓');
+        tierChg=null;document.getElementById('tierModal').style.display='none';btn.disabled=false;
+    }).catch(e=>{btn.disabled=false;toast('Could not save — '+(e&&e.message||'try again'),'#ef4444');});
+}
 function setPersonRate(id,v){
     const p=people[id]||{};const had=(p.hourlyRate!=null&&p.hourlyRate!=='');const o=had?(parseFloat(p.hourlyRate)||0):null;
     const n=(v===''||isNaN(parseFloat(v)))?null:Math.max(0,parseFloat(v));
@@ -868,6 +1005,7 @@ function renderRoster(){
                     <select onchange="setGroup('${p.id}',this.value)" style="padding:7px 10px;font-size:13px">${opts}</select>
                     <select onchange="setTier('${p.id}',this.value)" style="padding:7px 10px;font-size:13px">${tierOpts}</select>
                     <span class="rate-in" title="Hourly rate">$<input type="number" step="0.01" min="0" value="${(p.hourlyRate!=null&&p.hourlyRate!=='')?p.hourlyRate:''}" placeholder="${tierRate(p.tier||'lead1')}" onchange="setPersonRate('${p.id}',this.value)" />${t('per_hr')}</span>
+                    <button class="btn btn-outline" onclick="openTierModal('${p.id}')" title="Change turn-ins already logged to this tier">${t('tb_backdate')}</button>
                     <button class="btn btn-outline" onclick="archivePerson('${p.id}','${p.name.replace(/'/g,"\\'")}')">Archive</button>
                 </div></div>`;
         });
